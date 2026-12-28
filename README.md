@@ -38,6 +38,10 @@ git diff -- .beads/issues.jsonl
 
 The snapshot includes project memories. Keep secrets, private transcripts, repository credentials and personal notes out of it. A fresh bootstrap imports issue records and memories. It does not reproduce Dolt history or synchronize active clones. Use `bd backup init <directory>` and `bd backup sync` for a full database backup to a separate location. No Git or Dolt remote is configured in the original workspace.
 
+## Rehearse with two engineers
+
+Use the [30-minute rehearsal guide](docs/rehearsal.md) and [blank scorecard](docs/rehearsal-record.md) for mob-nco.9. After building, A runs `npm run rehearse -- hermes` and B runs `npm run rehearse -- codex`. These commands connect real model-backed workers to the browser assignments. The standalone demo below uses fixture clients.
+
 ## Run the first engineering room
 
 Requires Node.js 24 and Git. The prototype uses native DOM cards and Yjs with IndexedDB. BlockSuite is still a candidate; the first spike found package/version and license tradeoffs (see `docs/spikes/blocksuite.md`).

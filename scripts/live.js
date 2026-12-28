@@ -9,12 +9,12 @@ import { createFixtureRepo } from '../src/fixture-repo.js';
 const run = promisify(execFile);
 const prompt = 'Use only mob MCP tools. Call list_assignments. For your single assignment call report_assignment with its id as invocationId and status running. Read agent_context and suggest one concrete improvement for the assigned object. Call report_assignment with that invocationId, status completed and artifact {kind:"review",summary:your suggestion}. Then stop. Do not run shell commands or read files.';
 
-export async function withWorkers(url, tokens, adapter, execute) {
+export async function withWorkers(url, tokens, adapter, execute, { role, instruction = prompt } = {}) {
   const repo = await createFixtureRepo();
   let profile;
   try {
     const env = { PATH: process.env.PATH, HOME: homedir(), LANG: 'C.UTF-8' };
-    if (!adapter) {
+    if (!adapter && role !== 'codex') {
       profile = await mkdtemp(join(homedir(), '.hermes/profiles/mob-'));
       const config = async key => (await run('hermes', ['config', 'get', key], {env})).stdout.trim();
       const model = { provider: await config('model.provider'), default: await config('model.default') };
@@ -22,15 +22,17 @@ export async function withWorkers(url, tokens, adapter, execute) {
         mob: { url, trust: 'full', headers: { Authorization: 'Bearer ${MOB_TOKEN}' } },
       }}), {mode: 0o600});
     }
+    const tools = ['list_assignments', 'agent_context', 'report_assignment'];
+    if (role) tools.push('create_view');
     const jobs = [
-      ['hermes', ['chat', '-Q', '--oneshot', '--max-turns', '8', '-t', 'mob', '-q', prompt],
+      ['hermes', ['chat', '-Q', '--oneshot', '--max-turns', '8', '-t', 'mob', '-q', instruction],
         { HERMES_HOME: profile, MOB_TOKEN: tokens['agent-alpha'] }],
       ['codex', ['exec', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only', '-m', 'gpt-6-luna',
-        '-c', 'mcp_servers.mob.enabled_tools=["list_assignments","agent_context","report_assignment"]',
+        '-c', 'mcp_servers.mob.enabled_tools=' + JSON.stringify(tools),
         '-c', 'mcp_servers.mob.default_tools_approval_mode="approve"',
-        '-c', 'mcp_servers.mob.url="' + url + '"', '-c', 'mcp_servers.mob.bearer_token_env_var="MOB_TOKEN"', prompt],
+        '-c', 'mcp_servers.mob.url="' + url + '"', '-c', 'mcp_servers.mob.bearer_token_env_var="MOB_TOKEN"', instruction],
         { MOB_TOKEN: tokens['agent-beta'] }],
-    ];
+    ].filter(([name]) => !role || name === role);
     if (adapter) jobs[0] = ['hermes', adapter.args, adapter.env];
     for (const [name] of jobs) {
       await run('git', ['worktree', 'add', '--detach', name, 'HEAD'], {cwd: repo.path});

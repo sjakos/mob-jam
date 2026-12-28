@@ -12,7 +12,9 @@
     "test:hermes": "node scripts/smoke.js",
     "test:live": "node scripts/smoke.js --live",
     "test:mixed": "node scripts/smoke.js --mixed",
-    "test:lifecycle": "node scripts/lifecycle.js"
+    "test:lifecycle": "node scripts/lifecycle.js",
+    "rehearse": "node scripts/rehearse.js",
+    "test:rehearsal": "node scripts/check-rehearsal.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
