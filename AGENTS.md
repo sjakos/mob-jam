@@ -19,3 +19,11 @@ The lead agent coordinates work, resolves disagreements and verifies the combine
 - Run relevant tests, `bd lint --status all` and `bd dep cycles`. Check `bd ready --exclude-type epic`.
 - Coordinate one snapshot writer for concurrent sessions. Run `bd export --include-memories -o .beads/issues.jsonl` from the live database. Review changes for sensitive data and unrelated edits. Never hand-edit the export to change Beads state.
 - Include the reviewed snapshot with related local changes and reference the issue ID in the commit. Check Git status. Keep this workspace local unless explicitly asked to publish it.
+
+## Agent skills
+
+Matt Pocock's published skills are installed in `.agents/skills/`. Their pinned revision is in `.agents/mattpocock-skills.json`. Apply a relevant skill when appropriate; the coordinator remains responsible for decisions and uses Luna for bounded work.
+
+- **Issue tracker:** Beads only. See `docs/agents/issue-tracker.md`.
+- **Triage labels:** Default optional role vocabulary. See `docs/agents/triage-labels.md`. Existing issue statuses and dependencies remain authoritative.
+- **Domain docs:** Single-context initially. See `docs/agents/domain.md`. Create glossary entries and ADRs when decisions are established.
