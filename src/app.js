@@ -1,0 +1,58 @@
+import './style.css';
+import { IndexeddbPersistence } from 'y-indexeddb';
+import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
+import { createPeer } from './peer.js';
+import { connectBridge } from './bridge-client.js';
+
+const room=createRoom();
+const persistence=new IndexeddbPersistence('mob-room-v1',room.doc);
+await persistence.whenSynced;
+seedRoom(room);
+const $=id=>document.getElementById(id);
+const app=$('app');
+const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const statuses=['open','in progress','done'];
+let peer, stopBridge;
+const error=e=>{$('error').textContent=e?.message||String(e);};
+const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){error(err);}};
+app.innerHTML=`
+<header><div class="brand"><span class="logo">M</span><div><h1>Engineering room</h1><small>Shared workspace · local fixture</small></div></div><div class="row"><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
+<div class="layout">
+<aside><p class="section-label">Participants</p><div id="participants"></div><div class="divider"></div><p class="section-label">Shared objects</p><div id="objects"></div></aside>
+<main class="center"><div class="toolbar"><div><h2>Design board</h2><small>Live object references</small></div><button id="add-view">+ Reference card</button></div><div class="board" id="board"></div><section class="work"><div class="row"><h2>Work list</h2><span class="spacer"></span><small>Same shared objects</small></div><div id="worklist"></div><div id="generated"></div></section><p id="error" class="err" role="alert"></p></main>
+<aside class="right"><h2 style="margin-bottom:14px">Session controls</h2><div class="panel"><h3>Peer connection</h3><p class="muted">Exchange the offer and answer with a trusted peer. No content server.</p><label class="tiny" for="incoming">Received signal</label><textarea id="incoming" class="signal" spellcheck="false" placeholder="Paste peer signal"></textarea><div class="row"><button id="offer">Offer</button><button id="answer">Answer</button><button id="accept">Accept</button></div><label class="tiny" for="outgoing">Send this signal</label><textarea id="outgoing" class="signal" readonly spellcheck="false"></textarea><div class="row"><button id="disconnect">Disconnect</button><span id="peer-status" class="muted tiny">Disconnected</span></div></div>
+<div class="panel"><h3>Local agent gateway</h3><p class="muted">Use the bridge token printed by your local host. Agent tokens never enter the board.</p><label class="tiny" for="bridge-url">Host URL</label><input id="bridge-url" value="${escape(location.origin)}"><label class="tiny" for="bridge-token">Bridge token</label><input id="bridge-token" type="password" autocomplete="off"><div class="row"><button id="bridge-connect">Connect</button><button id="bridge-stop">Stop</button></div><p id="bridge-status" class="muted">Disconnected</p></div>
+<div class="panel"><h3>Delegate work</h3><div class="stack"><select id="assign-agent" aria-label="Agent"></select><select id="assign-object" aria-label="Object"></select><input id="objective" placeholder="Objective" aria-label="Objective"><button id="assign" class="primary">Assign work</button></div><div id="runs"></div></div>
+</aside></div>`;
+
+function statusInput(o,viewId){return `<select data-object="${escape(o.id)}" data-field="status" data-view="${escape(viewId)}" aria-label="Status ${escape(o.title)}">${[...new Set([...statuses,o.status])].map(s=>`<option value="${escape(s)}" ${s===o.status?'selected':''}>${escape(s)}</option>`).join('')}</select>`;}
+function input(o,field,view){return `<input data-object="${escape(o.id)}" data-field="${field}" data-view="${escape(view)}" value="${escape(o[field])}" aria-label="${field} ${escape(o.title)}">`;}
+function table(objects,viewId){return `<table><thead><tr><th>Object</th><th>Status</th></tr></thead><tbody>${objects.map(o=>`<tr><td>${input(o,'title',viewId)}</td><td>${statusInput(o,viewId)}</td></tr>`).join('')}</tbody></table>`;}
+function render(){
+  const s=room.snapshot();const focused=document.activeElement;const edit=focused?.dataset?.object?{object:focused.dataset.object,field:focused.dataset.field,view:focused.dataset.view,value:focused.value,start:focused.selectionStart,end:focused.selectionEnd}:null;
+  $('participants').innerHTML=s.participants.map(p=>`<div class="person"><span class="avatar ${p.role==='agent'?'agent':''}">${p.role==='agent'?'AI':escape(p.name?.[0]||'H')}</span><div>${escape(p.name)}<small>${escape(p.revoked?'Revoked':p.role)}</small></div></div>`).join('');
+  $('objects').innerHTML=s.objects.map(o=>`<div class="person"><span class="avatar">▤</span><span>${escape(o.title)}</span></div>`).join('');
+  const byId=new Map(s.objects.map(o=>[o.id,o]));
+  $('board').innerHTML=s.views.filter(v=>v.kind==='object-card').map(v=>{const o=byId.get(v.objectId);if(!o)return '';return `<article class="card" data-card="${escape(v.id)}"><div class="card-title"><span class="pill">${escape(o.type)}</span><button class="secondary tiny" data-remove="${escape(v.id)}" aria-label="Remove placement">×</button></div><label>Title</label>${input(o,'title',v.id)}<label>Description</label><textarea class="description" data-object="${escape(o.id)}" data-field="description" data-view="${escape(v.id)}">${escape(o.description)}</textarea><label>Status</label>${statusInput(o,v.id)}<small>${escape(o.id)}</small></article>`;}).join('')||'<p class="empty">Add a reference card for an existing object.</p>';
+  $('worklist').innerHTML=table(s.objects,'worklist');
+  $('generated').innerHTML=s.views.filter(v=>v.kind==='work-list').map(v=>`<div class="panel" style="margin-top:18px"><div class="row"><h3>${escape(v.title||'Generated view')}</h3><span class="pill">Persisted view</span><span class="spacer"></span><button data-remove="${escape(v.id)}">Remove</button></div>${table(s.objects.filter(o=>(!v.objectIds||v.objectIds.includes(o.id))&&(!v.status||o.status===v.status)),v.id)}</div>`).join('');
+  const agentVal=$('assign-agent').value, objectVal=$('assign-object').value;
+  $('assign-agent').innerHTML=s.participants.filter(p=>p.role==='agent'&&!p.revoked).map(p=>`<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
+  $('assign-object').innerHTML=s.objects.map(o=>`<option value="${escape(o.id)}">${escape(o.title)}</option>`).join('');
+  if([...$('assign-agent').options].some(o=>o.value===agentVal))$('assign-agent').value=agentVal;
+  if([...$('assign-object').options].some(o=>o.value===objectVal))$('assign-object').value=objectVal;
+  $('runs').innerHTML=s.invocations.map(i=>{const a=s.artifacts.find(x=>x.invocationId===i.id);return `<div style="margin-top:12px"><div class="row"><span class="pill">${escape(i.status)}</span><small>${escape(i.agentId)}</small></div><p>${escape(i.objective)}</p>${a?`<div class="result artifact-summary">${escape(a.summary||a.content||JSON.stringify(a))}</div><small>Attributed to ${escape(a.agentId)}</small>${a.diff?`<details><summary>Git diff</summary><pre class="result">${escape(a.diff)}</pre></details>`:''}${a.testReport?`<details><summary>Test report</summary><pre class="result">${escape(a.testReport.stdout||a.testReport.stderr||JSON.stringify(a.testReport))}</pre></details>`:''}`:''}</div>`;}).join('');
+  if(edit){const target=[...document.querySelectorAll('[data-object]')].find(e=>e.dataset.object===edit.object&&e.dataset.field===edit.field&&e.dataset.view===edit.view);if(target){target.focus();if(target.type!=='select-one'){target.value=edit.value;try{target.setSelectionRange(edit.start,edit.end);}catch{}}}}
+}
+app.addEventListener('change',safe(e=>{const t=e.target;if(t.dataset.object){room.patchObject(t.dataset.object,{[t.dataset.field]:t.value});}}));
+app.addEventListener('click',safe(e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;if(id)room.removeView(id);}));
+$('add-view').onclick=safe(()=>{const o=room.snapshot().objects[0];room.createView({id:crypto.randomUUID(),kind:'object-card',objectId:o.id,title:o.title});});
+$('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});$('objective').value='';});
+function newPeer(){$('outgoing').value='';peer?.close();peer=createPeer(room.doc,text=>{$('peer-status').textContent=text;$('peer-pill').textContent=text;});return peer;}
+$('offer').onclick=safe(async()=>{$('outgoing').value=await newPeer().offer();});
+$('answer').onclick=safe(async()=>{$('outgoing').value=await newPeer().answer($('incoming').value);});
+$('accept').onclick=safe(async()=>{if(!peer)throw Error('Create an offer first');await peer.accept($('incoming').value);});
+$('disconnect').onclick=safe(()=>peer?.close());
+$('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:$('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
+$('bridge-stop').onclick=safe(()=>stopBridge?.());
+room.subscribe(render);render();

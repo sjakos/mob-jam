@@ -37,3 +37,43 @@ git diff -- .beads/issues.jsonl
 ```
 
 The snapshot includes project memories. Keep secrets, private transcripts, repository credentials and personal notes out of it. A fresh bootstrap imports issue records and memories. It does not reproduce Dolt history or synchronize active clones. Use `bd backup init <directory>` and `bd backup sync` for a full database backup to a separate location. No Git or Dolt remote is configured in the original workspace.
+
+## Run the first engineering room
+
+Requires Node.js 24 and Git. The prototype uses native DOM cards and Yjs with IndexedDB. BlockSuite is still a candidate; the first spike found package/version and license tradeoffs (see `docs/spikes/blocksuite.md`).
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+The host prints the browser URL, local MCP URL, a human bridge token, two agent tokens and the synthetic Git repository path. These are temporary local demo capabilities. Do not publish them or reuse them on a network. Open two separate browser profiles at the printed URL. The built application can also run without the host's agent bridge via `npm run dev`.
+
+1. Edit the Design brief reference card. Its title/status also appears in the work list. Reload using the local app server; the browser stores its own replica in IndexedDB.
+2. To connect two trusted peers directly, exchange the SDP offer and answer through the Peer connection panel. This uses no mandatory signaling service and needs reachable ICE candidates. This direct connection is implemented but still needs verification outside the restricted executor.
+3. For the verified same-device demo, enter the printed human bridge token in each browser's Local agent gateway panel and connect. Disconnect, edit different fields in each profile, reconnect and see changes converge. This optional loopback bridge is an in-memory replica and is not a hosted content service.
+4. Assign different objects to Agent Alpha and Agent Beta. Wait for the assignment to replicate to the bridge, then run the two independent fixture clients from separate terminals. Substitute printed values, and pass the same printed synthetic repo path for both:
+
+```sh
+MOB_FIXTURE_REPO=/path/from/host node src/agent-client.js http://127.0.0.1:MCP_PORT/mcp ALPHA_TOKEN agent-alpha
+MOB_FIXTURE_REPO=/path/from/host node src/agent-client.js http://127.0.0.1:MCP_PORT/mcp BETA_TOKEN agent-beta
+```
+
+The clients use real MCP calls, separate temporary Git worktrees and actual deterministic tests. Each publishes its own diff, test report and a persistent scoped work-list view. An agent's own repo and model remain separate in the intended architecture; these demo agents never use inference. Tokens are visible to local processes when given as command arguments; production adapters need secure credential handling.
+
+### Verification
+
+```sh
+npm test
+npm run build
+npm run test:browser
+# On a host with functional network-interface discovery and WebRTC:
+TEST_WEBRTC=1 npm run test:browser
+```
+
+The browser suite uses a configured Playwright Chromium, or the npm Chromium fallback on Linux (`CHROMIUM_PATH` may override). It verifies edits through multiple views, separate browser profiles, reconciliation after disconnect, results from independent agent clients, and offline room reload while serving the app locally. The default path verifies the same-host bridge. Direct WebRTC is separately selectable and still needs verification in a less restricted environment; see `docs/spikes/network.md`.
+
+### Prototype boundaries
+
+Only a single synthetic room and two seeded human/agent pairs are supported. A trusted human replica can edit the entire shared document. Agent access is scoped through the gateway; no remote raw CRDT access is granted to agents. Peer identity and admission, internet NAT/relay behavior, multi-room isolation, secure token lifecycle, continuous wake-up, actual harness integrations, offline app asset caching, A2UI interoperability, and the live human rehearsal are follow-up work. The localhost server should not be exposed publicly.
