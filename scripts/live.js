@@ -9,7 +9,7 @@ import { createFixtureRepo } from '../src/fixture-repo.js';
 const run = promisify(execFile);
 const prompt = 'Use only mob MCP tools. Call list_assignments. For your single assignment call report_assignment with its id as invocationId and status running. Read agent_context and suggest one concrete improvement for the assigned object. Call report_assignment with that invocationId, status completed and artifact {kind:"review",summary:your suggestion}. Then stop. Do not run shell commands or read files.';
 
-export async function live(room, url, tokens, adapter) {
+export async function withWorkers(url, tokens, adapter, execute) {
   const repo = await createFixtureRepo();
   let profile;
   try {
@@ -35,11 +35,22 @@ export async function live(room, url, tokens, adapter) {
     for (const [name] of jobs) {
       await run('git', ['worktree', 'add', '--detach', name, 'HEAD'], {cwd: repo.path});
     }
-    const results = await Promise.allSettled(jobs.map(([name,args,extra]) => {
-      const command = adapter && name === 'hermes' ? adapter.command : name;
-      const job = run(command, args, {
-        env: { ...env, ...extra }, cwd: join(repo.path, name), timeout: 75000, killSignal: 'SIGKILL',
-      });
+    const workers = jobs.map(([name, args, extra]) => ({
+      name, args, agentId: name === 'hermes' ? 'agent-alpha' : 'agent-beta',
+      command: adapter && name === 'hermes' ? adapter.command : name,
+      options: { env: { ...env, ...extra }, cwd: join(repo.path, name) },
+    }));
+    return await execute(workers);
+  } finally {
+    if (profile) await rm(profile, {recursive:true, force:true});
+    await repo.cleanup();
+  }
+}
+
+export async function live(room, url, tokens, adapter) {
+  return withWorkers(url, tokens, adapter, async workers => {
+    const results = await Promise.allSettled(workers.map(({ command, args, options }) => {
+      const job = run(command, args, { ...options, timeout: 75000, killSignal: 'SIGKILL' });
       job.child.stdin.end();
       return job;
     }));
@@ -47,7 +58,9 @@ export async function live(room, url, tokens, adapter) {
     for (const [i, result] of results.entries()) {
       const output = result.status === 'fulfilled' ? result.value : result.reason;
       const diagnostic = (output.stderr + '\n' + output.stdout).match(/unauthorized|rate limit|no access token|interactive approval is unavailable|no credentials|authentication failed|connection refused|invalid api key|timed out|insufficient credits|unknown toolset|unexpected argument|not logged in|forbidden|not supported|401|403|429|503/ig);
-      console.log(jobs[i][0], invocations[i].status, output.signal || diagnostic?.[0] || result.status);
+      const worker = workers[i];
+      const task = invocations.find(item => item.agentId === worker.agentId);
+      console.log(worker.name, task.status, output.signal || diagnostic?.[0] || result.status);
     }
     assert.ok(results.every(r => r.status === 'fulfilled'));
     for (const task of invocations) {
@@ -56,8 +69,5 @@ export async function live(room, url, tokens, adapter) {
       assert.ok(artifacts.some(a => a.agentId === task.agentId && a.invocationId === task.id
         && a.kind === kind && typeof a.summary === 'string' && a.summary.trim()));
     }
-  } finally {
-    if (profile) await rm(profile, {recursive:true, force:true});
-    await repo.cleanup();
-  }
+  });
 }

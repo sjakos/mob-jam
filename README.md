@@ -76,7 +76,7 @@ The browser suite uses a configured Playwright Chromium, or the npm Chromium fal
 
 ### Prototype boundaries
 
-Only a single synthetic room and two seeded human/agent pairs are supported. A trusted human replica can edit the entire shared document. Agent access is scoped through the gateway; no remote raw CRDT access is granted to agents. Peer identity and admission, internet NAT/relay behavior, multi-room isolation, secure token lifecycle, continuous wake-up and cancellation, offline app asset caching, A2UI interoperability, and the live human rehearsal are follow-up work. The localhost server should not be exposed publicly.
+Only a single synthetic room and two seeded human/agent pairs are supported. A trusted human replica can edit the entire shared document. Agent access is scoped through the gateway; no remote raw CRDT access is granted to agents. Peer identity and admission, internet NAT/relay behavior, multi-room isolation, secure token lifecycle, persistent worker supervision and per-assignment cancellation, offline app asset caching, A2UI interoperability, and the live human rehearsal are follow-up work. The localhost server should not be exposed publicly.
 
 ### Installed harness checks
 
@@ -84,4 +84,14 @@ Run `npm run test:hermes` with Hermes Agent 0.21.2 installed. The default checko
 
 For a separate opt-in model test, `npm run test:live` launches Hermes and Codex concurrently in detached synthetic Git worktrees. It sends synthetic context to the configured providers and may consume inference credits. It requires both CLIs on PATH, Codex login and profile-compatible Hermes provider authentication. Each process receives its own temporary MCP capability. The runner checks both reports in the room and discards the temporary profile and worktrees. This test is outside the default suite.
 
-Run `npm run test:mixed` for the verified combination of the installed Hermes MCP adapter and model-backed Codex. Both concurrent commands use Codex CLI with `gpt-6-luna` and allow only the synthetic server’s list, context and report tools without interactive prompts. The test waits up to 20 seconds at the running step for the second worker, then checks overlapping assignment states and both artifacts. This measures coordinated execution, not inference latency. The two-model run needs a working Hermes login. In WSL, Hermes discovered four tools but Nous reported a missing access token.
+The authenticated WSL2 run passed with both model-backed CLIs. `npm run test:mixed` uses the Hermes MCP adapter and model-backed Codex instead. Both checks wait up to 20 seconds at the running step for the second worker, then verify overlapping assignment states and both artifacts. Codex uses `gpt-6-luna` and preapproves only the synthetic server’s list, context and report tools.
+
+### Live worker lifecycle
+
+Run `npm run test:lifecycle` on WSL or Linux with the same logins. This opt-in check makes two rounds of real model calls and may consume inference credits. Each round has a 90-second worker deadline.
+
+1. A local room subscription starts each CLI when its assignment appears. Both workers must report running through MCP.
+2. The runner revokes one agent, kills its dedicated process group and checks that the gateway rejects its token with HTTP 403.
+3. The other worker receives a temporary MCP error on its first `agent_context` call. It must retry and submit the only completed review. The second round reverses the roles.
+
+This verifies the local test supervisor. The browser host does not launch background workers. Revocation affects every active assignment for that agent, and stopping the local process does not establish whether a provider stopped billing an in-flight request.

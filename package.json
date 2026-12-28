@@ -11,7 +11,8 @@
     "start": "node src/host.js",
     "test:hermes": "node scripts/smoke.js",
     "test:live": "node scripts/smoke.js --live",
-    "test:mixed": "node scripts/smoke.js --mixed"
+    "test:mixed": "node scripts/smoke.js --mixed",
+    "test:lifecycle": "node scripts/lifecycle.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
