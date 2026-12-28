@@ -56,3 +56,26 @@ $('disconnect').onclick=safe(()=>peer?.close());
 $('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:$('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
 $('bridge-stop').onclick=safe(()=>stopBridge?.());
 room.subscribe(render);render();
+
+// A read on the same store waits behind y-indexeddb's queued writes.
+let saveRevision = 0;
+let saveFailed = false;
+function saveError() {
+  saveFailed = true;
+  $('local-status').textContent = 'Local save failed';
+}
+persistence.db.addEventListener('abort', saveError);
+function trackSave() {
+  if (saveFailed) return;
+  const revision = ++saveRevision;
+  $('local-status').textContent = 'Saving locally…';
+  try {
+    const transaction = persistence.db.transaction('updates', 'readonly');
+    transaction.objectStore('updates').count();
+    transaction.oncomplete = () => {
+      if (!saveFailed && revision === saveRevision) $('local-status').textContent = 'Saved locally';
+    };
+  } catch { saveError(); }
+}
+room.doc.on('update', trackSave);
+trackSave();

@@ -2,7 +2,7 @@
 
 A local-first room where engineers and product teams design together while their own agents work in parallel. “Mob” is a working name and the Beads issue prefix.
 
-The first experiment follows one requirement through a design session, two independent agent assignments, and a shared review. The team should be able to reopen a generated view after its authoring agent leaves. The repo currently contains planning and research. Application implementation starts with the experiments in Beads.
+The first experiment follows one requirement through a design session, two independent agent assignments, and a shared review. The team should be able to reopen a generated view after its authoring agent leaves. The runnable prototype and its verification steps are below.
 
 ## Start a session
 
@@ -51,7 +51,7 @@ npm start
 The host prints the browser URL, local MCP URL, a human bridge token, two agent tokens and the synthetic Git repository path. These are temporary local demo capabilities. Do not publish them or reuse them on a network. Open two separate browser profiles at the printed URL. The built application can also run without the host's agent bridge via `npm run dev`.
 
 1. Edit the Design brief reference card. Its title/status also appears in the work list. Reload using the local app server; the browser stores its own replica in IndexedDB.
-2. To connect two trusted peers directly, exchange the SDP offer and answer through the Peer connection panel. This uses no mandatory signaling service and needs reachable ICE candidates. This direct connection is implemented but still needs verification outside the restricted executor.
+2. To connect two trusted peers directly, exchange the SDP offer and answer through the Peer connection panel. This uses no mandatory signaling service and needs reachable ICE candidates. This works between two Chromium profiles on WSL2 with UDP available.
 3. For the verified same-device demo, enter the printed human bridge token in each browser's Local agent gateway panel and connect. Disconnect, edit different fields in each profile, reconnect and see changes converge. This optional loopback bridge is an in-memory replica and is not a hosted content service.
 4. Assign different objects to Agent Alpha and Agent Beta. Wait for the assignment to replicate to the bridge, then run the two independent fixture clients from separate terminals. Substitute printed values, and pass the same printed synthetic repo path for both:
 
@@ -72,8 +72,16 @@ npm run test:browser
 TEST_WEBRTC=1 npm run test:browser
 ```
 
-The browser suite uses a configured Playwright Chromium, or the npm Chromium fallback on Linux (`CHROMIUM_PATH` may override). It verifies edits through multiple views, separate browser profiles, reconciliation after disconnect, results from independent agent clients, and offline room reload while serving the app locally. The default path verifies the same-host bridge. Direct WebRTC is separately selectable and still needs verification in a less restricted environment; see `docs/spikes/network.md`.
+The browser suite uses a configured Playwright Chromium, or the npm Chromium fallback on Linux (`CHROMIUM_PATH` may override). It verifies edits through multiple views, separate browser profiles, reconciliation after disconnect, results from independent agent clients, and offline room reload while serving the app locally. The default path verifies the same-host bridge. Direct WebRTC passed separately on WSL2; see `docs/spikes/network.md`.
 
 ### Prototype boundaries
 
-Only a single synthetic room and two seeded human/agent pairs are supported. A trusted human replica can edit the entire shared document. Agent access is scoped through the gateway; no remote raw CRDT access is granted to agents. Peer identity and admission, internet NAT/relay behavior, multi-room isolation, secure token lifecycle, continuous wake-up, actual harness integrations, offline app asset caching, A2UI interoperability, and the live human rehearsal are follow-up work. The localhost server should not be exposed publicly.
+Only a single synthetic room and two seeded human/agent pairs are supported. A trusted human replica can edit the entire shared document. Agent access is scoped through the gateway; no remote raw CRDT access is granted to agents. Peer identity and admission, internet NAT/relay behavior, multi-room isolation, secure token lifecycle, continuous wake-up and cancellation, offline app asset caching, A2UI interoperability, and the live human rehearsal are follow-up work. The localhost server should not be exposed publicly.
+
+### Installed harness checks
+
+Run `npm run test:hermes` with Hermes Agent 0.21.2 installed. The default checkout is `~/.hermes/hermes-agent` with Python at `venv/bin/python`. Override with `HERMES_AGENT_DIR` and `HERMES_PYTHON` if needed. A disposable Hermes home registers the installed MCP tools against a fresh loopback room. The test checks one visible assignment, a scoped work-list, an attributed report and the unchanged second assignment. It uses no model inference. The portable fixture checks in `npm test` run without Hermes.
+
+For a separate opt-in model test, `npm run test:live` launches Hermes and Codex concurrently in detached synthetic Git worktrees. It sends synthetic context to the configured providers and may consume inference credits. It requires both CLIs on PATH, Codex login and profile-compatible Hermes provider authentication. Each process receives its own temporary MCP capability. The runner checks both reports in the room and discards the temporary profile and worktrees. This test is outside the default suite.
+
+Run `npm run test:mixed` for the verified combination of the installed Hermes MCP adapter and model-backed Codex. Both concurrent commands use Codex CLI with `gpt-6-luna` and allow only the synthetic server’s list, context and report tools without interactive prompts. The test waits up to 20 seconds at the running step for the second worker, then checks overlapping assignment states and both artifacts. This measures coordinated execution, not inference latency. The two-model run needs a working Hermes login. In WSL, Hermes discovered four tools but Nous reported a missing access token.

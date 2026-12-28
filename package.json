@@ -8,7 +8,10 @@
     "build": "vite build",
     "test": "node --test tests/*.test.js",
     "test:browser": "node --test tests/browser/*.test.js",
-    "start": "node src/host.js"
+    "start": "node src/host.js",
+    "test:hermes": "node scripts/smoke.js",
+    "test:live": "node scripts/smoke.js --live",
+    "test:mixed": "node scripts/smoke.js --mixed"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

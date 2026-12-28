@@ -26,7 +26,7 @@ test(`two local browser replicas via ${process.env.TEST_WEBRTC==='1'?'direct Web
     await title(a).waitFor();await title(b).waitFor();
     await title(a).fill('Collaborative requirements');await title(a).press('Tab');
     assert.equal(await title(a,'worklist').inputValue(),'Collaborative requirements');
-    await a.reload();await title(a).waitFor();assert.equal(await title(a).inputValue(),'Collaborative requirements');
+    await a.getByText('Saved locally', { exact: true }).waitFor();await a.reload();await title(a).waitFor();assert.equal(await title(a).inputValue(),'Collaborative requirements');
     async function pair(){
       if(process.env.TEST_WEBRTC!=='1'){
         for(const p of [a,b]){await p.fill('#bridge-token',host.bridgeToken);await p.click('#bridge-connect');}
@@ -43,6 +43,25 @@ test(`two local browser replicas via ${process.env.TEST_WEBRTC==='1'?'direct Web
     await title(a).fill('Offline title');await title(a).press('Tab');
     await desc(b).fill('Offline description');await desc(b).press('Tab');
     await pair();await until(async()=>await title(b).inputValue()==='Offline title'&&await desc(a).inputValue()==='Offline description');
+    if (process.env.TEST_WEBRTC === '1') {
+      await a.click('#disconnect'); await b.click('#disconnect');
+      for (const [page, value] of [[a, 'Alpha edit'], [b, 'Beta edit']]) {
+        await title(page).fill(value);
+        await title(page).press('Tab');
+      }
+      await pair();
+      await until(async () => await title(a).inputValue() === await title(b).inputValue());
+      const winner = await title(a).inputValue();
+      assert.ok(['Alpha edit', 'Beta edit'].includes(winner));
+      for (const page of [a, b]) {
+        await page.getByText('Saved locally', { exact: true }).waitFor();
+        await page.reload();
+        await title(page).waitFor();
+        assert.equal(await title(page).inputValue(), winner);
+        assert.equal(await desc(page).inputValue(), 'Offline description');
+      }
+      await pair();
+    }
     await a.fill('#bridge-token',host.bridgeToken);await a.click('#bridge-connect');await until(async()=>await a.locator('#bridge-status').textContent()==='Bridge connected');
     await a.selectOption('#assign-agent','agent-alpha');await a.selectOption('#assign-object','object-brief');await a.fill('#objective','Validate requirement');await a.click('#assign');
     await b.selectOption('#assign-agent','agent-beta');await b.selectOption('#assign-object','object-board');await b.fill('#objective','Validate board');await b.click('#assign');
@@ -51,11 +70,13 @@ test(`two local browser replicas via ${process.env.TEST_WEBRTC==='1'?'direct Web
     await title(a).fill('While agents work');await title(a).press('Tab');
     await runs;
     await until(async()=>await b.locator('#runs .artifact-summary').count()===2);
+    await until(async () => await title(b).inputValue() === 'While agents work'
+      && await b.locator('#generated .panel').count() === 2);
     assert.equal(host.room.snapshot().artifacts.length,2);
     assert.ok(host.room.snapshot().artifacts.every(a=>a.diff.includes('diff --git')&&a.testReport.exitCode===0));
     await until(async()=>await a.locator('#generated .panel').count()>=1);
     await a.click('#bridge-stop');await b.click('#bridge-stop');await a.click('#disconnect');await b.click('#disconnect');
-    await a.reload();await title(a).waitFor();assert.equal(await title(a).inputValue(),'While agents work');assert.equal(await a.locator('#runs .artifact-summary').count(),2);assert.ok(await a.locator('#generated .panel').count()>=1);
+    await a.getByText('Saved locally', { exact: true }).waitFor();await a.reload();await title(a).waitFor();assert.equal(await title(a).inputValue(),'While agents work');assert.equal(await a.locator('#runs .artifact-summary').count(),2);assert.ok(await a.locator('#generated .panel').count()>=1);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();await host.close();}
 });
