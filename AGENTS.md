@@ -2,9 +2,13 @@
 
 Use Beads (`bd`) for planning, work tracking and durable project memory. Keep one backlog. On a fresh checkout, follow the bootstrap instructions in README.md before running other Beads commands.
 
+## Delegation
+
+The lead agent coordinates work, resolves disagreements and verifies the combined result. Prefer Luna (`gpt-6-luna` when available) for bounded research, implementation and independent checks. Send only the relevant issue, files, constraints and acceptance criteria. Ask for concise findings and verification evidence. Assign distinct write scopes and have one coordinator manage the Beads snapshot.
+
 ## Start and coordinate
 
-1. Run `bd prime`, `git status --short --branch` and `bd ready --exclude-type epic`. The first milestone is `mob-nco`.
+1. Run `bd prime`, `git status --short --branch` and `bd ready --parent mob-nco --exclude-type epic` for the first milestone. Use `bd ready --exclude-type epic` to see all available work.
 2. Read `bd show <id>` and claim the specific item with `bd update <id> --claim`. Check its acceptance criteria and existing work before editing. If the claim fails, choose a different ready item.
 3. Record work discovered during a task with `bd create "Title" -d "Context" --acceptance "Evidence" --deps discovered-from:<id>`. Use `bd dep add <blocked-id> <prerequisite-id>` for actual blockers.
 4. Put progress and verification evidence on the issue with `bd update <id> --append-notes "…"`. Record durable decisions and their rationale with `bd remember --key <key> "…"`. Search with `bd memories <keyword>` before changing project memory. Label untested ideas as hypotheses.

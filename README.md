@@ -6,9 +6,12 @@ The first experiment follows one requirement through a design session, two indep
 
 ## Start a session
 
-Use Git and the [Beads CLI](https://github.com/gastownhall/beads/releases/tag/v1.4.2) (`bd` 1.4.2 tested). The embedded Dolt engine runs locally without a database server. From the project root, run the following on a fresh clone.
+Install Git and download the archive for your operating system and CPU from the [Beads 1.4.2 release](https://github.com/gastownhall/beads/releases/tag/v1.4.2). Verify the archive against the release checksums, extract it and put the `bd` executable on your PATH. On Linux or macOS, if `~/.local/bin` is on your PATH, run `mkdir -p ~/.local/bin && install -m 755 bd ~/.local/bin/bd` in the extracted directory. The embedded Dolt engine runs locally without a database server.
+
+On a fresh clone, run these commands from the project root in a POSIX shell.
 
 ```sh
+bd version  # tested with 1.4.2
 chmod 700 .beads
 bd bootstrap --yes
 git config --local core.hooksPath .beads/hooks
