@@ -1,0 +1,18 @@
+.mob-feed {min-width:0;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:22px;color:var(--ink)}
+.mob-feed-heading {font-size:20px;margin:0 0 8px}
+.mob-feed-controls {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px}
+.mob-feed-filter,.mob-feed-count,.mob-feed-meta,.mob-feed-kind,.mob-feed-empty {font-size:12px;color:var(--quiet)}
+.mob-feed select,.mob-feed-controls button {font:inherit;font-size:12px;min-height:32px;max-width:100%}
+.mob-feed-viewport {max-height: min(42vh, 370px);overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable}
+.mob-feed-section {margin:8px 0}
+.mob-feed-subheading {font-size:12px;margin:8px 0 2px;color:var(--quiet);font-weight:600}
+.mob-feed-entry,.mob-feed-latest {display:block;width:100%;text-align:left;overflow-wrap:anywhere;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 4px;font:inherit;font-size:13px}
+.mob-feed-entry:hover,.mob-feed-latest:hover {background:var(--wash)}
+.mob-feed-entry span {display:block}
+.mob-feed-title {font-weight:600}
+.mob-feed-latest {border:1px solid var(--line);border-radius:var(--radius);padding:8px;background:var(--surface)}
+.mob-feed-failure {border-left:2px solid #ad4a2d;padding-left:5px}
+.mob-feed-burst summary {font-size:13px;padding:8px 4px;cursor:pointer}
+.mob-feed-announcement {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.mob-feed [hidden] {display:none!important}
+.mob-feed :focus-visible {outline:2px solid var(--blue);outline-offset:1px}

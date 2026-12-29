@@ -1,0 +1,126 @@
+/* Presentation colors apply to interface chrome only. Media and annotations
+   retain their original colors in both themes. */
+:root {
+  --panel: var(--surface);
+  --subtle: #ecece7;
+  --focus: var(--blue);
+  --danger: #9c382e;
+  --person: #2538e9;
+  --activity: #245d69;
+  --activity-surface: #edf5f5;
+  --action-fill: #2538e9;
+  --action-text: #fff;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --paper: #17191e;
+  --surface: #22252c;
+  --ink: #f1f2f6;
+  --quiet: #b2b6c2;
+  --line: #454a56;
+  --blue: #a4b1ff;
+  --wash: #30395c;
+  --subtle: #292d36;
+  --focus: #b6c1ff;
+  --danger: #ffada4;
+  --person: #b1bcff;
+  --activity: #9ad9de;
+  --activity-surface: #253b40;
+  --action-fill: #3449c9;
+  --action-text: #fff;
+  color-scheme: dark;
+}
+
+:where(button,input,select,textarea,a,summary):focus-visible,
+.topic-notebook :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Keep motion limited to controls. No animated media or layout transitions. */
+#room-bar button, .topic-notebook button, .ambient-inbox button {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+:root[data-theme="dark"] :is(#group-panel,#voice-panel,.facilitator,.private-chat,
+  .ambient-inbox,#ask-note,.right .panel,.card,.shared-stage,.nb-dialog,.nb-timeline) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] .topic-notebook :is(button,input,select,textarea),
+:root[data-theme="dark"] :is(#ask-note pre,.nb-compose,.nb-note,.nb-result,.ambient-card,.result) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] .topic-notebook :is(.nb-actions button,.nb-parent) {
+  background: transparent;
+  color: var(--blue);
+}
+:root[data-theme="dark"] .topic-notebook .nb-primary,
+:root[data-theme="dark"] #app button.primary {
+  background: var(--action-fill);
+  border-color: var(--action-fill);
+  color: var(--action-text);
+}
+:root[data-theme="dark"] .topic-notebook .nb-selected {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px var(--wash);
+}
+:root[data-theme="dark"] :is(.nb-label,.nb-count,.pill,.avatar,.avatar.agent) {
+  background: var(--wash);
+  color: var(--person);
+}
+:root[data-theme="dark"] .board {
+  background-color: var(--subtle);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+}
+:root[data-theme="dark"] .ambient-inbox {
+  --ai-ink: var(--ink);
+  --ai-muted: var(--quiet);
+  --ai-line: var(--line);
+  --ai-accent: var(--activity);
+  background: var(--activity-surface);
+}
+:root[data-theme="dark"] .ambient-inbox :is(.ambient-mark,.ambient-count) {
+  background: var(--activity-surface);
+  color: var(--activity);
+}
+:root[data-theme="dark"] .err { color: var(--danger); }
+:root[data-theme="dark"] button:disabled {
+  color: var(--quiet);
+  border-color: var(--line);
+  background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  #room-bar button, .topic-notebook button, .ambient-inbox button {
+    transition: none;
+  }
+}
+
+/* The idle slate and filled controls use a stable dark fill with white text. */
+:root[data-theme="dark"] .stage-empty { background: #2538e9; }
+:root[data-theme="dark"] #app :is([data-connect],[data-share]:enabled,#bridge-connect,#offer) {
+  background: var(--action-fill);
+  color: var(--action-text);
+  border-color: var(--action-fill);
+}
+:root[data-theme="dark"] :is(#group-panel,#voice-panel) :is(p,small,[data-size]) {color:var(--quiet)}
+:root[data-theme="dark"] #group-panel a {color:var(--blue)}
+:root[data-theme="dark"] #group-panel [data-roster] span,
+:root[data-theme="dark"] .nb-branch-bar,
+:root[data-theme="dark"] .stage-review,
+:root[data-theme="dark"] .ambient-inbox :is(button,textarea) {
+  background:var(--surface);color:var(--ink);border-color:var(--line)
+}
+:root[data-theme="dark"] .stage-review p {color:var(--quiet)}
+:root[data-theme="dark"] #notebook button.nb-primary,
+:root[data-theme="dark"] #app .ambient-inbox .ambient-approve,
+:root[data-theme="dark"] #app :is(button.primary,button.nb-primary,[data-connect],[data-share]:enabled,#offer,#bridge-connect):hover {
+  background:var(--action-fill);border-color:var(--action-fill);color:white
+}
+:root[data-theme="dark"] :is(input,textarea)::placeholder {color:var(--quiet)}
+:root[data-theme="dark"] #voice-panel [data-voice-error],
+:root[data-theme="dark"] #group-panel [data-group-error] {color:var(--danger)}

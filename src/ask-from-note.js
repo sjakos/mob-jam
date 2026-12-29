@@ -91,6 +91,7 @@ export function askFromNote(note, notes, suggestion) {
         message.textContent = result.status === 409 ? 'Wait for sync or reopen the note to review changes.' : 'Check the facilitator host and gateway token.';
         return;
       }
+      document.dispatchEvent(new CustomEvent('mob:dispatched', { detail: (await result.json()).tasks }));
       dialog.close();
     } catch { message.textContent = 'Unable to confirm dispatch. Check activity before retrying.'; }
     finally { submit.disabled = false; }

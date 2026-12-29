@@ -129,7 +129,11 @@ test('Participants independently dispatch selected notes and recover work after 
       await workersDone.promise;
       assert.ok(results.every(result => result.ok));
     }
-    await a.click('#agent-activity button');
+    await a.click('#agent-activity [data-inspect-id^="run:"]');
+    await a.waitForSelector('#inspector:not([hidden])');
+    assert.equal(await a.inputValue('[data-nb-topic]'), 'decisions');
+    await a.click('#inspector [data-back]');
+    await a.selectOption('[data-nb-topic]', 'overview');
     await a.waitForFunction(() => document.querySelectorAll('.nb-result').length === 3);
     await a.close();
     await b.click('#bridge-stop');

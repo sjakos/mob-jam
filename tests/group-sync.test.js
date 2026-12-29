@@ -55,14 +55,14 @@ test('concurrent edits, late join and large image updates converge', async () =>
   stopA(); stopB(); stopC();
 });
 
-test('reconnection reconciles offline edits in both directions', async () => {
+for (const event of ['reconnecting', 'signalReconnecting']) test(event + ' reconciles offline edits in both directions', async () => {
   const net = network();
   const a = net.add('a'), b = net.add('b');
   const x = new Y.Doc(), y = new Y.Doc();
   const stopA = startGroupSync(a, x), stopB = startGroupSync(b, y);
   await settle();
   b.online = false;
-  b.emit('reconnecting');
+  b.emit(event);
   x.getMap('data').set('a', 1);
   y.getMap('data').set('b', 2);
   await settle();

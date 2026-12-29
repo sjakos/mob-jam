@@ -60,6 +60,14 @@ npm run group -- wss://your-livekit-host.example ux-review-01 alex
 
 The [three-peer transport comparison](docs/spikes/group-media.md) covers selective subscriptions and hosting tradeoffs.
 
+## Follow a presentation
+
+Select a person to see their shared agent runs. On your own entry, opt in to sharing your current notebook topic. The activity rail separates ongoing work and failures from recent notes. Use **Pause following** to hold your place, **Jump to latest** to catch up, or open a result to inspect it without switching notebook topics. **Focus** hides the rail locally. Press **Escape** to return.
+
+Use **Find** or **Ctrl+K** / **⌘K** outside editors to search shared activity and jump to people, topics and the notebook. Arrow keys move through results and Enter opens one. Dark theme is a local browser preference.
+
+Run ownership is reported by the participant whose local gateway accepted a shared request. Reports are temporary and unverified. A name alone never establishes ownership. Older runs without a current report can appear under **Unassigned runs**. Private investigations stay outside the feed. See the [stage-first rehearsal](docs/stage-first-rehearsal.md) for a guided check.
+
 ## Room voice
 
 Connect a pair over direct WebRTC or join a [LiveKit room](docs/livekit-rooms.md). On **Stage**, choose **Join voice** and allow microphone access. Use headphones. **Mute** keeps you listening and **Leave voice** releases the microphone. The call works without an API key.

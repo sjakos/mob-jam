@@ -1,6 +1,6 @@
 import './group-panel.css';
 
-export function mountGroupPanel(container, { group, doc, stage, setPeer, voice }) {
+export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence }) {
   container.innerHTML = `
     <div class="row group-heading"><span class="group-light"></span><strong data-room></strong>
       <span data-size></span><small data-server></small><span class="spacer"></span><button type="button" data-leave hidden>Leave room</button></div>
@@ -22,6 +22,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice }
   let connection, attempt = 0;
   function roster(peers, selected) {
     voice.roster(peers.map(p => p.identity));
+    presence?.roster(peers);
     find('size').textContent = (peers.length + 1) + ' in room';
     const labels = peers.map(p => {
       const tag = document.createElement('span');
@@ -42,6 +43,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice }
     find('members').hidden = !joined;
     if (!joined) find('size').textContent = '';
     voice.status(text);
+    presence?.status(text);
     stage.onStatus(text);
   }
   function leave() {
@@ -78,7 +80,11 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice }
         onVoice(id, message) { if (current === attempt) voice.receive(id, message); },
         onAudio(id, track) { if (current === attempt) voice.audio(id, track); },
         onVideo(stream, id) { if (current === attempt) stage.onVideo(stream, id); },
-        onPresence(message) { if (current === attempt) stage.onPresence(message); },
+        onPresence(message) {
+          if (current !== attempt) return;
+          if (message.kind === 'participant-presence') presence?.receive(message.author, message);
+          else stage.onPresence(message);
+        },
         onError(message) { if (current === attempt) find('group-error').textContent = message; },
       });
       setPeer(connection);

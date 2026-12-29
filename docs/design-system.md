@@ -36,3 +36,36 @@ Use locally bundled Space Grotesk for reading and controls. Use `--caption` for 
 2. Check an empty room, a connected pair, a shared screen, a populated notebook and a pending consent prompt. Check long names, permission denial and a narrow display.
 3. Tab through primary actions, check the visible focus indicator and dismiss dialogs with Escape. Check at 200% zoom. Keep primary touch targets at least 44px tall on phones. Verify text contrast, including selected and error states.
 4. Confirm that no navigation loses drafts, starts capture or triggers an agent. Capture only synthetic data in review images.
+
+## Stage-first workspace v1
+
+Keep a single mounted media surface. The viewer controls the selected screen, rail and focus mode locally. The roster groups participant-reported shared runs by session, with explicit unknown ownership elsewhere. Open a detail beside the same stage. Back restores the previous focus. On phones scroll the details below video. Do not cover controls with activity toasts.
+
+| Viewport | Layout from top to bottom |
+| --- | --- |
+| 320–900 | People → fitted sticky video → tools and bounded activity → notebook |
+| 920 | People → 60% stage alongside a 40% activity and notebook rail |
+| 1440 | People → flexible stage alongside a bounded reading column |
+| Focus | Compact people and run counts → expanded stage with local exit and media controls |
+
+| State | Stage | Surrounding behavior |
+| --- | --- | --- |
+| Empty | Idle illustration | Show connect and local notes |
+| Connected | Idle until shared | Show roster and voice opt-in |
+| Presenting | Selected live source | Local swap, stop sharing, consent controls |
+| Frozen | Same fitted frame | Label freeze and keep new events separate |
+| Busy | Preserve playback | Keep active work outside history limit, batch updates and respect scroll |
+| Disconnected | Release lost sources | Expire presence, retain shared history, never imply work succeeded |
+
+### Shared activity contract v1
+
+- A participant has an opaque connection-scoped participantId, label, local flag, presenting flag and optional shared topic. A label is display text only. Roster changes govern membership. Expire temporary topic hints after missed heartbeats and clear them immediately on explicit withdrawal. Never persist presence.
+- A run has runId, local worker type agentId, optional requesterId and ownerId, status, shared objective and optional source note or board reference. A requester label alone proves neither identity nor execution ownership. Unknown owners stay ungrouped. Always distinguish reported activity from authorization. Offline workers with no fresh signals have unknown liveness.
+- Derive visible events from published records only. Deduplicate by kind, stable record ID and transition. All nonterminal runs remain discoverable. Bound the recent list separately and retain unsuccessful outcomes. Keep private prompts, captions and draft content out of the projection.
+- Fixture A has two guests both called Alex, a shared action by Alex and a legacy Codex run with only requestedBy Alex. Show both guests and one unassigned run. Fixture B has three participants, two sharing screens and two different owners running Codex. After 20 new notes and a disconnect, preserve the selected live source if present, both work references and explicit uncertainty about the departed owner.
+- Speaker evidence, durable task acceptance and verified identities can enrich these records later. None is required for viewing. No view event authorizes another operation.
+
+
+## Related contracts
+
+The [identity boundaries](identity-boundaries.md), [speaker contract](speaker-contract.md) and [work contract](work-contract.md) describe the design for subsequent implementation. Today's presence messages contain a room-session identifier, display name, presenting flag, optional topic and public run IDs. Hints renew every four seconds and expire after twelve seconds without refresh. A transport recovery can retain the participant ID. Explicit departure ends that session. Topic sharing requires a new opt-in after interruption. Neither presence nor shared records authorize execution.

@@ -93,6 +93,13 @@ test('three independent hosts share a stage and use their own scoped workers', {
   await join(2);
   await c.waitForSelector('.nb-note:has-text("duplicate")');
   await c.waitForFunction(() => document.querySelector('[data-watch]').options.length === 3);
+  for (const p of pages) {
+    await p.waitForFunction(() => document.querySelectorAll('.people-chip').length === 3 && !document.querySelector('.people-scroll').textContent.includes('Guest'));
+    assert.deepEqual((await p.locator('.people-chip strong').allTextContents())
+      .map(name => name.replace(' (you)', '')).sort(), [...identities].sort());
+    await p.waitForFunction(() => document.querySelectorAll('.people-chip small').length === 3 &&
+      [...document.querySelectorAll('.people-chip small')].filter(el => el.textContent.includes('Presenting')).length === 2);
+  }
   async function watch(identity, channel) {
     await c.selectOption('[data-watch]',identity);
     await c.waitForFunction(index => {
@@ -151,6 +158,42 @@ test('three independent hosts share a stage and use their own scoped workers', {
     assert.ok(context.objects[0].description.includes('Design note by ' + name));
     assert.doesNotMatch(JSON.stringify(context),/duplicate invitations/);
   }
+  // Two owners use the same worker type. Their runs must remain
+  // associated with the dispatching participant, even on a third viewer.
+  await watch('alpha',0);
+  await c.evaluate(() => {
+    window.rehearsalVideo = document.querySelector('[data-video]');
+    window.rehearsalStream = window.rehearsalVideo.srcObject;
+  });
+  async function sameStage() {
+    assert.ok(await c.evaluate(() => {
+      const video = document.querySelector('[data-video]');
+      return video === window.rehearsalVideo && video.srcObject === window.rehearsalStream &&
+        video.readyState >= 2 && video.srcObject?.getVideoTracks()[0]?.readyState === 'live';
+    }));
+  }
+  for (const name of identities) {
+    const chip = c.locator('.people-chip').filter({has: c.getByText(
+      name + (name === 'charlie' ? ' (you)' : ''), {exact:true})});
+    await chip.locator('small').filter({hasText:'1 active run'}).waitFor();
+    await chip.click();
+    const detail = c.locator('.people-detail');
+    await detail.locator('.people-run').filter({hasText:name === 'bravo' ? 'Codex' : 'Hermes'}).waitFor();
+    assert.equal(await detail.locator('.people-run').count(),1);
+    await detail.getByRole('button',{name:'Inspect run'}).click();
+    await c.locator('#inspector').waitFor();
+    await sameStage();
+    await c.locator('#inspector [data-back]').click();
+    await sameStage();
+  }
+  await c.click('[data-focus-stage]');
+  await sameStage();
+  await c.click('[data-focus-stage]');
+  await c.click('[data-theme-toggle]');
+  await sameStage();
+  assert.equal(await b.locator('html').getAttribute('data-theme'), 'light');
+  await c.click('[data-theme-toggle]');
+  await sameStage();
   release.resolve();
   await until(() => {
     const snapshots = hosts.map(h => h.room.snapshot());

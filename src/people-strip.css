@@ -1,0 +1,72 @@
+.people-strip {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--ink);
+}
+.people-heading, .people-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.people-heading { justify-content: flex-start; flex-direction: column; align-items: flex-start; gap: 0; }
+.people-heading > span { font: var(--caption); text-transform: uppercase; letter-spacing: .06em; }
+.people-heading small { color: var(--quiet); }
+.people-scroll {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 4px 7px;
+  margin: 0 -4px;
+  scrollbar-width: thin;
+}
+.people-scroll[hidden], .people-detail[hidden], .people-share[hidden], .people-strip [hidden] { display: none; }
+.people-chip {
+  flex: 0 0 auto;
+  max-width: min(240px, 75vw);
+  min-width: 105px;
+  padding: 7px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.people-chip strong, .people-chip small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.people-chip small { font-weight: 450; color: var(--quiet); }
+.people-chip[aria-expanded="true"] { border-color: var(--blue); background: var(--wash); }
+.people-detail {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.people-detail-head strong { font-size: 18px; }
+.people-detail p { margin: 4px 0; }
+.people-detail button { padding: 6px 12px; }
+.people-share { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.people-run {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding: 8px 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.people-run > div { min-width: 0; }
+.people-run button { flex-shrink: 0; }
+.people-run small, .people-detail > p { color: var(--quiet); }
+@media (max-width: 600px) {
+  .people-chip, .people-detail button { min-height: 44px; }
+  .people-run { flex-wrap: wrap; }
+}

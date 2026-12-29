@@ -1,3 +1,7 @@
+import { mountCommands } from './commands.js';
+import { mountInspector } from './inspector.js';
+import { createPresence } from './presence.js';
+import { projectActivity } from './activity.js';
 import { mountVoice } from './voice-panel.js';
 import { bindGateway } from './gateway-headers.js';
 import { mountGroupPanel } from './group-panel.js';
@@ -11,6 +15,10 @@ import { mountFacilitator } from './live-panel.js';
 import '@fontsource-variable/space-grotesk/index.css';
 import './style.css';
 import './design.css';
+import { mountPeople } from './people-strip.js';
+import { mountFeed } from './activity-feed.js';
+import { mountTheme } from './theme.js';
+import { mountShell } from './room-shell.js';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
 import { createPeer } from './peer.js';
@@ -38,8 +46,19 @@ app.innerHTML=`
   <div class="row"><span id="local-status">Saved locally</span><span id="peer-pill" role="status">No peer</span></div>
 </header>
 <section id="floor">
-  <div class="broadcast"><section id="voice-panel" hidden></section><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
-  <section id="notebook"></section>
+  <div id="room-bar">
+    <div id="people"></div>
+    <span id="working-count"></span>
+    <button data-commands aria-keyshortcuts="Control+k Meta+k">Find <kbd>⌘/Ctrl K</kbd></button>
+    <button data-theme-toggle>Dark theme</button>
+    <button data-focus-stage aria-controls="rail" aria-pressed="false">Focus</button>
+  </div>
+  <div class="broadcast"><section id="voice-panel" hidden></section><div id="stage"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
+  <div id="rail">
+    <section id="inspector" hidden aria-label="Shared detail"></section>
+    <div id="agent-activity"></div>
+    <section id="notebook"></section>
+  </div>
 </section>
 <div class="layout" id="workspace">
 <aside><p class="section-label">Participants</p><div id="participants"></div><div class="divider"></div><p class="section-label">Shared objects</p><div id="objects"></div></aside>
@@ -49,6 +68,8 @@ app.innerHTML=`
 <div class="panel"><h3>Delegate work</h3><div class="stack"><select id="assign-agent" aria-label="Agent"></select><select id="assign-object" aria-label="Object"></select><input id="objective" placeholder="Objective" aria-label="Objective"><button id="assign" class="primary">Assign work</button></div><div id="runs"></div></div>
 </aside></div>`;
 
+mountTheme(document.querySelector('[data-theme-toggle]'));
+const shell = mountShell($('floor'));
 const notebook = mountNotebook($('notebook'), {
   room, identity: group?.identity, storageKey: group && storageKey, onAsk: note => askFromNote(note, notebook.notes()),
 });
@@ -66,29 +87,33 @@ new IntersectionObserver(markSection, { threshold: 1 }).observe(app.querySelecto
 markSection();
 mountPreviews($('previews'), { room, notebook });
 
-function showActivity(invocations) {
-  const activity = $('agent-activity');
-  const jobs = invocations.filter(i => i.noteId).sort((a,b) => b.createdAt - a.createdAt);
-  if (!jobs.length) {
-    activity.textContent = 'Choose “Ask agent” on a note to start a review.';
-    return;
-  }
-  const notes = new Map(notebook.notes().map(n => [n.id,n]));
-  activity.replaceChildren(...jobs.slice(0,12).map(job => {
-    const button = document.createElement('button');
-    const note = notes.get(job.noteId);
-    button.textContent = [job.requestedBy, job.agentId === 'agent-alpha' ? 'Hermes' : 'Codex', job.status,
-      note?.topicTitle, note?.text?.slice(0,45)].filter(Boolean).join(' · ');
-    button.onclick = () => notebook.focus(job.noteId);
-    return button;
-  }));
+const presence = createPresence({ group, getPeer: () => peer, notebook, change: updateRoom });
+const inspector = mountInspector($('inspector'), { notebook, shell, feed: $('agent-activity') });
+const updatePeople = mountPeople($('people'), { inspect: inspector.inspect, setTopicSharing: presence.setTopicSharing });
+const updateFeed = mountFeed($('agent-activity'), { inspect: inspector.inspect });
+let currentActivity;
+mountCommands(document.querySelector('[data-commands]'), { shell, inspector, notebook, activity: () => currentActivity });
+function updateRoom(snapshot = room.snapshot()) {
+  const people = presence.people();
+  const activity = projectActivity(snapshot, notebook.notes(), people);
+  presence.setActiveRuns(activity.active.map(e => e.runId));
+  currentActivity = activity;
+  updatePeople(people, activity);
+  updateFeed(people, activity);
+  inspector.update(people, activity);
+  $('working-count').textContent = activity.active.length + ' active';
 }
+new MutationObserver(() => presence.setPresenting(!document.querySelector('[data-stop]').hidden))
+  .observe(document.querySelector('[data-stop]'), { attributes: true, attributeFilter: ['hidden'] });
+document.querySelector('[data-nb-author]').addEventListener('change', presence.refresh);
+document.addEventListener('mob:dispatched', e => presence.trackRuns(e.detail));
+window.addEventListener('pagehide', presence.close);
 
 function statusInput(o,viewId){return `<select data-object="${escape(o.id)}" data-field="status" data-view="${escape(viewId)}" aria-label="Status ${escape(o.title)}">${[...new Set([...statuses,o.status])].map(s=>`<option value="${escape(s)}" ${s===o.status?'selected':''}>${escape(s)}</option>`).join('')}</select>`;}
 function input(o,field,view){return `<input data-object="${escape(o.id)}" data-field="${field}" data-view="${escape(view)}" value="${escape(o[field])}" aria-label="${field} ${escape(o.title)}">`;}
 function table(objects,viewId){return `<table><thead><tr><th>Object</th><th>Status</th></tr></thead><tbody>${objects.map(o=>`<tr><td>${input(o,'title',viewId)}</td><td>${statusInput(o,viewId)}</td></tr>`).join('')}</tbody></table>`;}
 function render(){
-  const s=room.snapshot();showActivity(s.invocations);const focused=document.activeElement;const edit=focused?.dataset?.object?{object:focused.dataset.object,field:focused.dataset.field,view:focused.dataset.view,value:focused.value,start:focused.selectionStart,end:focused.selectionEnd}:null;
+  const s=room.snapshot();updateRoom(s);const focused=document.activeElement;const edit=focused?.dataset?.object?{object:focused.dataset.object,field:focused.dataset.field,view:focused.dataset.view,value:focused.value,start:focused.selectionStart,end:focused.selectionEnd}:null;
   $('participants').innerHTML=s.participants.map(p=>`<div class="person"><span class="avatar ${p.role==='agent'?'agent':''}">${p.role==='agent'?'AI':escape(p.name?.[0]||'H')}</span><div>${escape(p.name)}<small>${escape(p.revoked?'Revoked':p.role)}</small></div></div>`).join('');
   $('objects').innerHTML=s.objects.map(o=>`<div class="person"><span class="avatar">▤</span><span>${escape(o.title)}</span></div>`).join('');
   const byId=new Map(s.objects.map(o=>[o.id,o]));
@@ -125,7 +150,7 @@ if (group) {
   const panel = document.createElement('section');
   panel.id = 'group-panel';
   $('voice-panel').before(panel);
-  mountGroupPanel(panel, {voice, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
+  mountGroupPanel(panel, {voice, presence, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
 } else {
   function newPeer() {
     $('outgoing').value = '';
@@ -133,13 +158,19 @@ if (group) {
     const connection = createPeer(room.doc, text => {
       if (peer !== connection) return;
       $('peer-status').textContent = $('peer-pill').textContent = text;
+      presence.status(text);
+      if (text === 'Connected') presence.roster([{identity:'peer'}]);
       voice.status(text);
       stage.onStatus(text);
     }, {
       onVoice: (id,m) => { if (peer === connection) voice.receive(id,m); },
       onAudio: (id,track) => { if (peer === connection) voice.audio(id,track); },
       onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
-      onPresence: message => { if (peer === connection) stage.onPresence(message); },
+      onPresence: message => {
+        if (peer !== connection) return;
+        if (message.kind === 'participant-presence') presence.receive('peer', message);
+        else stage.onPresence(message);
+      },
     });
     peer = connection;
     return peer;

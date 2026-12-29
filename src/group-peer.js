@@ -20,6 +20,7 @@ function tokenMatches(token, roomName, identity) {
 }
 
 function validPresence(m) {
+  if (m?.kind === 'participant-presence') return true;
   return m && typeof m === 'object' && !Array.isArray(m) &&
     (m.kind === 'gestures' || m.type === 'stage-pointer' || m.type === 'stage-pointer-out') &&
     typeof m.stageId === 'string' && m.stageId.length > 0 && m.stageId.length <= 160;

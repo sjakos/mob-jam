@@ -85,6 +85,67 @@ test('Two peers share a stage and explicitly approve pinned evidence', { timeout
     await viewer.waitForSelector('.nb-evidence img');
     assert.equal(await viewer.locator('.nb-evidence img').getAttribute('src'), data);
 
+    // A viewer can read evidence and keep a draft while the same stream advances.
+    await viewer.waitForSelector('.people-chip:has-text("Presenting")');
+    await viewer.fill('[data-nb-text]', 'Unpublished critique');
+    await viewer.evaluate(() => {
+      window.original = document.querySelector('[data-video]').srcObject;
+    });
+    for (const width of [1440, 920, 390, 320]) {
+      await viewer.setViewportSize({width, height:820});
+      await viewer.click('.mob-feed-entry');
+      await viewer.waitForSelector('#inspector img');
+      const frame = await viewer.evaluate(() => {
+        const video = document.querySelector('[data-video]');
+        const rect = video.getBoundingClientRect();
+        return {time:video.currentTime, top:rect.top, bottom:rect.bottom, width:rect.width,
+          overflow:document.documentElement.scrollWidth - innerWidth};
+      });
+      assert.equal(frame.overflow, 0, JSON.stringify({width, frame}));
+      assert.ok(frame.top >= -1 && frame.bottom <= 821 && frame.width > 0, JSON.stringify({width, frame}));
+      await viewer.waitForFunction(time => {
+        const video = document.querySelector('[data-video]');
+        return video.srcObject === window.original && video.currentTime > time;
+      }, frame.time);
+      await viewer.click('#inspector [data-back]');
+      assert.equal(await viewer.inputValue('[data-nb-text]'), 'Unpublished critique');
+    }
+    await viewer.setViewportSize({width:1280,height:900});
+    await viewer.click('.mob-feed-follow');
+    assert.equal(await viewer.getAttribute('.mob-feed-follow', 'aria-pressed'), 'true');
+    const before = await viewer.locator('.mob-feed-viewport').innerText();
+    await viewer.evaluate(() => {
+      const pending = document.querySelector('.mob-feed-jump');
+      const observer = new MutationObserver(() => {
+        if (!pending.textContent.includes('(20)')) return;
+        observer.disconnect();
+        window.lastBurst = performance.now();
+      });
+      observer.observe(pending, {subtree:true,childList:true});
+      window.startBurst = performance.now();
+    });
+    await presenter.evaluate(() => {
+      const field = document.querySelector('[data-nb-text]');
+      for (let i = 1; i <= 20; i++) {
+        field.value = 'Burst note ' + i;
+        field.form.requestSubmit();
+      }
+    });
+    await viewer.waitForFunction(() => window.lastBurst > 0);
+    assert.equal(await viewer.locator('.mob-feed-viewport').innerText(), before);
+    const metrics = await viewer.evaluate(async () => {
+      const start = performance.now();
+      document.querySelector('.mob-feed-jump').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {burstToUnreadMs: window.lastBurst - window.startBurst,
+        catchUpToFrameMs: performance.now() - start,
+        pending: !document.querySelector('.mob-feed-jump').hidden,
+        rendered: document.querySelectorAll('.mob-feed-entry').length};
+    });
+    console.log('Direct burst', metrics);
+    assert.equal(metrics.pending, false);
+    assert.equal(metrics.rendered, 21);
+    assert.equal(await viewer.inputValue('[data-nb-text]'), 'Unpublished critique');
     await presenter.click('[data-stop]');
     assert.ok(await presenter.evaluate(() => window.stageStream.getTracks().every(t => t.readyState === 'ended')));
     await viewer.waitForSelector('[data-badge]:text-is("Idle")');

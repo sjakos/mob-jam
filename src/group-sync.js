@@ -163,6 +163,7 @@ export function startGroupSync(room, doc, onError = () => {}) {
   room.on('dataReceived', receive);
   room.on('participantConnected', participantConnected);
   room.on('reconnecting', disconnected);
+  room.on('signalReconnecting', disconnected);
   room.on('disconnected', disconnected);
   room.on('reconnected', reconnected);
   doc.on('update', update);
@@ -176,6 +177,7 @@ export function startGroupSync(room, doc, onError = () => {}) {
     room.off('dataReceived', receive);
     room.off('participantConnected', participantConnected);
     room.off('reconnecting', disconnected);
+    room.off('signalReconnecting', disconnected);
     room.off('disconnected', disconnected);
     room.off('reconnected', reconnected);
     doc.off('update', update);

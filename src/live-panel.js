@@ -94,6 +94,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
           body: JSON.stringify(body),
         });
         if (!response.ok) throw new Error();
+        document.dispatchEvent(new CustomEvent('mob:dispatched', { detail: (await response.json()).tasks }));
         send(body.agents.length ? 'Card published. Reviews requested, results pending.' : 'Card published.');
         form.remove();
       } catch {
