@@ -1,6 +1,6 @@
 # Issue tracker: Beads
 
-Beads is the only issue tracker for this local repository. Do not create issues in GitHub, GitLab, or a separate Markdown backlog. Use local Git without a remote unless the user authorizes publishing.
+Beads is the only issue tracker for this repository. Do not create issues in GitHub, GitLab, or a separate Markdown backlog. Publish only with user authorization.
 
 | Operation | Beads command |
 | --- | --- |
@@ -17,4 +17,4 @@ Beads is the only issue tracker for this local repository. Do not create issues 
 
 For specs, store the body in Beads or link to a versioned design document from the issue. For wayfinding, represent the map as an epic, the frontier as unblocked children, dependencies as Beads edges, and answers as issue notes. Treat every proposed change to triage status as subject to the actual Beads claim and dependency state. Use the existing coordinator and delegation guidance.
 
-The embedded database is authoritative. At handoff, one coordinator exports `bd export --include-memories -o .beads/issues.jsonl` and reviews the Git diff. The export is a recovery snapshot, not a second tracker.
+The embedded Dolt database is authoritative. The coordinator pulls and pushes its native history via the GitHub remote. Follow the SHA-256 bootstrap and sync commands in README.md. Keep private information out of public issues and memories.

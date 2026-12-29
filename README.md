@@ -11,9 +11,9 @@ Install Git and download the archive for your operating system and CPU from the 
 On a fresh clone, run these commands from the project root in a POSIX shell.
 
 ```sh
-bd version  # tested with 1.4.2
+bd version  # native remote tested with 1.3.0
 chmod 700 .beads
-bd bootstrap --yes
+GIT_DEFAULT_HASH=sha256 bd bootstrap --yes
 git config --local core.hooksPath .beads/hooks
 ```
 
@@ -27,16 +27,24 @@ bd ready --parent mob-nco --exclude-type epic
 
 The [research notes](docs/research.md) explain the candidate technologies. Use [AGENTS.md](AGENTS.md) for claims, dependencies, project memory and handoff.
 
-## Keep the plan portable
+## Sync the project and Beads
 
-Beads owns live issues and memory in the ignored local Dolt database. Git carries a reviewed snapshot in `.beads/issues.jsonl` for fresh clones. After updating Beads, export the snapshot and inspect the diff before committing.
+[Mob Jam](https://github.com/sjakos/mob-jam) uses SHA-256 Git objects. Set `GIT_DEFAULT_HASH=sha256` on the first Beads operation that initializes a Git remote cache. This lets the embedded Dolt client create a compatible repository. The source lives on `main`. Beads uses the same repository's separate `refs/dolt/data` ref. Leave the Dolt-managed `__dolt_remote_info__` branch intact.
+
+Pull the plan before claiming work. Coordinate one writer per checkout. Review changes before publishing to the public repository.
 
 ```sh
-bd export --include-memories -o .beads/issues.jsonl
-git diff -- .beads/issues.jsonl
+GIT_DEFAULT_HASH=sha256 bd dolt pull
+bd ready --exclude-type epic
+
+# After updating and verifying issues
+bd lint --status all
+bd dep cycles
+GIT_DEFAULT_HASH=sha256 bd dolt push
+git push origin main
 ```
 
-The snapshot includes project memories. Keep secrets, private transcripts, repository credentials and personal notes out of it. A fresh bootstrap imports issue records and memories. It does not reproduce Dolt history or synchronize active clones. Use `bd backup init <directory>` and `bd backup sync` for a full database backup to a separate location. No Git or Dolt remote is configured in the original workspace.
+Keep credentials, private transcripts and personal notes out of issues, memories and source history. A fresh clone restores the native database with `bd bootstrap`. No JSONL export or import is required. If bootstrap cannot find remote history, check `git ls-remote origin refs/dolt/data` and access before creating any issues.
 
 ## Share a stage and work in parallel
 
