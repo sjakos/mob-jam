@@ -1,5 +1,6 @@
 import { Room, RoomEvent, Track } from 'livekit-client';
 import { startGroupSync } from './group-sync.js';
+import { createMicrophoneBindings } from './microphone-bindings.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -33,14 +34,18 @@ function validVoice(m) {
 export function createGroupPeer(doc, {
   url, room: roomName, identity, onStatus = () => {}, onVideo = () => {},
   onPresence = () => {}, onRoster = () => {}, onError = () => {},
-  onVoice = () => {}, onAudio = () => {},
+  onVoice = () => {}, onAudio = () => {}, onLocalAudio = () => {},
 }) {
   const room = new Room({ adaptiveStream: false, dynacast: false });
   let closed = false, verified = false, joining = false, reconnectingNow = false, cleanup, selected = null;
   let displayed = null, displayedId = null, localTrack = null, localAudio = null;
-  let operations = Promise.resolve();
+  let operations = Promise.resolve(), mediaEpoch = 0;
   const streams = new Map();
   const audioTracks = new Map();
+  const microphones = createMicrophoneBindings(onAudio);
+  const localMicrophone = createMicrophoneBindings((_id, track, generation) => onLocalAudio(track, generation));
+  // Transport identities may be reused after a participant disconnects.
+  const currentParticipant = p => !!p && room.remoteParticipants.get(p.identity) === p;
   const safeError = () => { if (!closed) onError('Group media operation failed.'); };
   const screen = p => [...p.videoTrackPublications.values()].find(pub => pub.source === Track.Source.ScreenShare && typeof pub.trackName === 'string' && pub.trackName.length > 0 && pub.trackName.length <= 160);
   function display(stream, id = null) {
@@ -48,19 +53,27 @@ export function createGroupPeer(doc, {
     displayed = stream; displayedId = id;
     onVideo(stream, id);
   }
+  function microphonePublication(p) {
+    return [...p.audioTrackPublications.values()].filter(pub => pub.source === Track.Source.Microphone).at(-1);
+  }
   function receiveAudio(p, pub, track) {
+    if (microphonePublication(p) !== pub) return;
     const media = track?.mediaStreamTrack;
-    if (!media || media.readyState === 'ended') return;
+    if (!currentParticipant(p) || !media || media.readyState === 'ended') return;
     const previous = audioTracks.get(pub.trackSid);
     if (previous?.track === media) return;
     if (previous) forgetAudio(pub.trackSid);
-    audioTracks.set(pub.trackSid, { identity: p.identity, track: media });
+    audioTracks.set(pub.trackSid, { identity: p.identity, participant: p, track: media });
     media.addEventListener('ended', () => forgetAudio(pub.trackSid, media), { once: true });
-    onAudio(p.identity, media);
+    microphones.bind(p.identity, media);
   }
   function refresh() {
     if (!verified || closed || reconnectingNow) return;
     const peers = [...room.remoteParticipants.values()];
+    for (const [sid, entry] of audioTracks) {
+      const p = room.remoteParticipants.get(entry.identity);
+      if (p !== entry.participant || microphonePublication(p)?.trackSid !== sid) forgetAudio(sid);
+    }
     const roster = peers.map(p => ({ identity: p.identity, sharing: !!screen(p) }));
     if (selected === null || (selected && !roster.some(p => p.identity === selected && p.sharing))) {
       selected = roster.find(p => p.sharing)?.identity ?? null;
@@ -74,7 +87,7 @@ export function createGroupPeer(doc, {
         if (pub.isDesired !== wanted) pub.setSubscribed(wanted);
       }
       for (const pub of p.audioTrackPublications.values()) {
-        const wanted = pub.source === Track.Source.Microphone;
+        const wanted = pub === microphonePublication(p);
         if (pub.isDesired !== wanted) pub.setSubscribed(wanted);
         if (wanted && pub.isSubscribed) receiveAudio(p, pub, pub.track);
       }
@@ -89,7 +102,7 @@ export function createGroupPeer(doc, {
     const entry = audioTracks.get(sid);
     if (!entry || (track && entry.track !== track)) return;
     audioTracks.delete(sid);
-    onAudio(entry.identity, null);
+    microphones.remove(entry.identity, entry.track);
   }
   function clearAudio() {
     for (const sid of [...audioTracks.keys()]) forgetAudio(sid);
@@ -97,19 +110,22 @@ export function createGroupPeer(doc, {
   room.on(RoomEvent.ParticipantConnected, refresh);
   room.on(RoomEvent.ParticipantDisconnected, p => {
     for (const pub of p.videoTrackPublications.values()) forget(pub);
-    for (const pub of p.audioTrackPublications.values()) forgetAudio(pub.trackSid);
+    for (const pub of p.audioTrackPublications.values()) {
+      if (audioTracks.get(pub.trackSid)?.participant === p) forgetAudio(pub.trackSid);
+    }
     refresh();
   });
   room.on(RoomEvent.TrackPublished, refresh);
   room.on(RoomEvent.TrackUnpublished, pub => { forget(pub); forgetAudio(pub.trackSid); refresh(); });
   room.on(RoomEvent.TrackSubscribed, (track, pub, p) => {
     if (pub.source === Track.Source.Microphone) {
-      if (!verified || closed || reconnectingNow || !room.remoteParticipants.has(p.identity)) return;
+      if (!verified || closed || reconnectingNow || !currentParticipant(p)) return;
+      if (microphonePublication(p) !== pub) return;
       refresh();
       receiveAudio(p, pub, track);
       return;
     }
-    if (!verified || closed || pub.source !== Track.Source.ScreenShare || !pub.trackName || pub.trackName.length > 160) return;
+    if (!verified || closed || reconnectingNow || !currentParticipant(p) || pub.source !== Track.Source.ScreenShare || !pub.trackName || pub.trackName.length > 160) return;
     const stream = new MediaStream([track.mediaStreamTrack]);
     streams.set(pub.trackSid, { stream });
     track.mediaStreamTrack.addEventListener('ended', () => {
@@ -124,14 +140,14 @@ export function createGroupPeer(doc, {
   });
   room.on(RoomEvent.TrackSubscriptionFailed, () => { safeError(); });
   room.on(RoomEvent.DataReceived, (data, p, _kind, topic) => {
-    if (verified && !closed && !reconnectingNow && p && topic === VOICE_TOPIC && data.length <= 4096) {
+    if (verified && !closed && !reconnectingNow && currentParticipant(p) && topic === VOICE_TOPIC && data.length <= 4096) {
       try {
         const message = JSON.parse(decoder.decode(data));
         if (validVoice(message)) onVoice(p.identity, message);
       } catch { /* Ignore malformed voice data. */ }
       return;
     }
-    if (!verified || closed || !p || topic !== PRESENCE_TOPIC || data.length > 4096) return;
+    if (!verified || closed || reconnectingNow || !currentParticipant(p) || topic !== PRESENCE_TOPIC || data.length > 4096) return;
     try {
       const message = JSON.parse(decoder.decode(data));
       if (validPresence(message)) onPresence({ ...message, author: p.identity });
@@ -140,7 +156,7 @@ export function createGroupPeer(doc, {
   const reconnecting = () => {
     if (!verified || closed) return;
     if (reconnectingNow) return;
-    reconnectingNow = true; display(null); clearAudio(); onStatus('Reconnecting');
+    mediaEpoch++; reconnectingNow = true; display(null); clearAudio(); microphones.clear(); localMicrophone.clear(); onStatus('Reconnecting');
     // Do not republish a screen after a connection interruption.
     const operation = operations.then(async () => {
       if (localTrack) {
@@ -164,9 +180,9 @@ export function createGroupPeer(doc, {
   });
   room.on(RoomEvent.Disconnected, () => {
     if (!verified || closed) return;
-    verified = false;
+    mediaEpoch++; verified = false;
     cleanup?.(); cleanup = undefined;
-    streams.clear(); clearAudio(); localTrack = null; localAudio = null;
+    streams.clear(); clearAudio(); microphones.clear(); localMicrophone.clear(); localTrack = null; localAudio = null;
     display(null); onRoster([], ''); onStatus('Disconnected');
   });
   async function join(token) {
@@ -220,16 +236,23 @@ export function createGroupPeer(doc, {
   }
   function setAudio(track) {
     if (track && track.kind !== 'audio') return Promise.reject(new Error('Invalid microphone track'));
+    const epoch = mediaEpoch;
     const operation = operations.then(async () => {
-      if (closed || !verified || reconnectingNow) throw new Error('Group is disconnected');
+      if (closed || !verified || reconnectingNow || epoch !== mediaEpoch) throw new Error('Group is disconnected');
       if (localAudio === track) return;
       if (localAudio) {
         await room.localParticipant.unpublishTrack(localAudio, false);
         localAudio = null;
+        localMicrophone.remove('local');
       }
       if (track) {
         await room.localParticipant.publishTrack(track, { source: Track.Source.Microphone });
+        if (closed || !verified || reconnectingNow || epoch !== mediaEpoch) {
+          await room.localParticipant.unpublishTrack(track, false);
+          throw new Error('Group is disconnected');
+        }
         localAudio = track;
+        localMicrophone.bind('local', track);
       }
     });
     operations = operation.catch(() => {});
@@ -251,9 +274,9 @@ export function createGroupPeer(doc, {
   }
   function close() {
     if (closed) return;
-    closed = true; verified = false;
+    mediaEpoch++; closed = true; verified = false;
     cleanup?.(); cleanup = undefined;
-    streams.clear(); clearAudio(); display(null); onRoster([], '');
+    streams.clear(); clearAudio(); microphones.clear(); localMicrophone.clear(); display(null); onRoster([], '');
     room.removeAllListeners();
     void room.disconnect().catch(() => {});
     onStatus('Disconnected');

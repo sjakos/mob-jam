@@ -1,3 +1,5 @@
+import { createRoomMicrophones } from './room-microphones.js';
+import { mountWorkPanel } from './work-panel.js';
 import { mountCommands } from './commands.js';
 import { mountInspector } from './inspector.js';
 import { createPresence } from './presence.js';
@@ -57,6 +59,7 @@ app.innerHTML=`
   <div id="rail">
     <section id="inspector" hidden aria-label="Shared detail"></section>
     <div id="agent-activity"></div>
+    <details id="tasks"></details>
     <section id="notebook"></section>
   </div>
 </section>
@@ -71,7 +74,7 @@ app.innerHTML=`
 mountTheme(document.querySelector('[data-theme-toggle]'));
 const shell = mountShell($('floor'));
 const notebook = mountNotebook($('notebook'), {
-  room, identity: group?.identity, storageKey: group && storageKey, onAsk: note => askFromNote(note, notebook.notes()),
+  room, identity: group?.identity, storageKey: group && storageKey, onAction: id => room.work.start(id, getActor().participantId), onAsk: note => askFromNote(note, notebook.notes()),
 });
 const stage = mountStage($('stage'), { getPeer: () => peer, notebook, group });
 const links = [...app.querySelectorAll('header nav a')];
@@ -87,19 +90,30 @@ new IntersectionObserver(markSection, { threshold: 1 }).observe(app.querySelecto
 markSection();
 mountPreviews($('previews'), { room, notebook });
 
+const microphones = createRoomMicrophones();
 const presence = createPresence({ group, getPeer: () => peer, notebook, change: updateRoom });
 const inspector = mountInspector($('inspector'), { notebook, shell, feed: $('agent-activity') });
 const updatePeople = mountPeople($('people'), { inspect: inspector.inspect, setTopicSharing: presence.setTopicSharing });
 const updateFeed = mountFeed($('agent-activity'), { inspect: inspector.inspect });
+let offlineActorId = crypto.randomUUID();
+let onlineActorId;
+const getActor = () => presence.people().find(person => person.local) ||
+  {participantId:offlineActorId, label:notebook.author(), local:true};
+const updateWork = mountWorkPanel($('tasks'), { work:room.work, notebook, getActor, inspect:inspector.inspect });
 let currentActivity;
 mountCommands(document.querySelector('[data-commands]'), { shell, inspector, notebook, activity: () => currentActivity });
 function updateRoom(snapshot = room.snapshot()) {
   const people = presence.people();
-  const activity = projectActivity(snapshot, notebook.notes(), people);
+  const sessionId = people.find(person => person.local)?.participantId;
+  if (!sessionId && onlineActorId) offlineActorId = crypto.randomUUID();
+  onlineActorId = sessionId;
+  microphones.sync(sessionId, people);
+  const activity = projectActivity({ ...snapshot, workItems:room.work.list() }, notebook.notes(), people);
   presence.setActiveRuns(activity.active.map(e => e.runId));
   currentActivity = activity;
   updatePeople(people, activity);
   updateFeed(people, activity);
+  updateWork(people, activity);
   inspector.update(people, activity);
   $('working-count').textContent = activity.active.length + ' active';
 }
@@ -150,7 +164,7 @@ if (group) {
   const panel = document.createElement('section');
   panel.id = 'group-panel';
   $('voice-panel').before(panel);
-  mountGroupPanel(panel, {voice, presence, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
+  mountGroupPanel(panel, {voice, presence, onMicrophone:microphones.audio, onLocalMicrophone:microphones.localAudio, onMicrophoneClear:microphones.clear, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
 } else {
   function newPeer() {
     $('outgoing').value = '';
@@ -164,7 +178,14 @@ if (group) {
       stage.onStatus(text);
     }, {
       onVoice: (id,m) => { if (peer === connection) voice.receive(id,m); },
-      onAudio: (id,track) => { if (peer === connection) voice.audio(id,track); },
+      onAudio(id, track, generation) {
+        if (peer !== connection) return;
+        voice.audio(id, track);
+        microphones.audio(id, track, generation);
+      },
+      onLocalAudio(track, generation) {
+        if (peer === connection) microphones.localAudio(track, generation);
+      },
       onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
       onPresence: message => {
         if (peer !== connection) return;

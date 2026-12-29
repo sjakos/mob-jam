@@ -1,16 +1,23 @@
 import * as Y from 'yjs';
+import { createMicrophoneBindings } from './microphone-bindings.js';
 
 // Manual signaling: only the explicitly chosen peer receives the SDP. No signaling service or STUN by default.
-export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {}, onAudio = () => {}, onVoice = () => {} } = {}) {
+export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {}, onAudio = () => {}, onLocalAudio = () => {}, onVoice = () => {} } = {}) {
   const pc = new RTCPeerConnection({ iceServers: [] });
   let channel, closed = false, updating = false;
   let videoTransceiver, localVideo = null, remoteVideo = null, remoteActive = false, displayedVideo = null;
   let videoOperations = Promise.resolve();
   let audioTransceiver, localAudio = null, remoteAudio = null, displayedAudio = null, remoteAudioActive = false;
   let audioOperations = Promise.resolve();
+  const microphones = createMicrophoneBindings(onAudio);
+  const localMicrophone = createMicrophoneBindings((_id, track, generation) => onLocalAudio(track, generation));
   function displayAudio() {
     const track = remoteAudioActive && !closed ? remoteAudio : null;
-    if (track !== displayedAudio) { displayedAudio = track; onAudio('peer', track); }
+    if (track !== displayedAudio) {
+      displayedAudio = track;
+      if (track) microphones.bind('peer', track);
+      else microphones.remove('peer');
+    }
   }
   function sendAudioState() { control({ kind: 'audio-state', active: !!localAudio }); }
   function setAudio(track) {
@@ -19,7 +26,10 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
     const operation = audioOperations.then(async () => {
       if (closed) throw new Error('Peer is closed');
       if (audioTransceiver) await audioTransceiver.sender.replaceTrack(track || null);
+      if (closed) throw new Error('Peer is closed');
       localAudio = track || null;
+      if (track) localMicrophone.bind('local', track);
+      else localMicrophone.remove('local');
       sendAudioState();
     });
     audioOperations = operation.catch(() => {});
@@ -54,6 +64,7 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
     return operation;
   }
   pc.ontrack = ({ track, streams }) => {
+    if (closed) return;
     if (track.kind === 'audio') {
       remoteAudio = track;
       track.addEventListener('ended', () => {
@@ -82,9 +93,14 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   function setup(dc) {
     channel = dc;
     dc.onopen = () => { onStatus('Connected'); sendVideoState(); sendAudioState(); send(Y.encodeStateAsUpdate(doc)); };
-    dc.onclose = () => { remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); onStatus('Disconnected'); };
+    dc.onclose = () => {
+      if (closed || channel !== dc) return;
+      remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo();
+      microphones.clear(); localMicrophone.clear(); onStatus('Disconnected');
+    };
     dc.onerror = () => onStatus('Connection error');
     dc.onmessage = ({ data }) => {
+      if (closed || channel !== dc) return;
       try {
         const m = JSON.parse(data);
         if (m.kind === 'video-state') {
@@ -119,7 +135,10 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   }
   pc.ondatachannel = e => setup(e.channel);
   pc.onconnectionstatechange = () => {
-    if (['failed','closed','disconnected'].includes(pc.connectionState)) { remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); onStatus('Disconnected'); }
+    if (['failed','closed','disconnected'].includes(pc.connectionState)) {
+      remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo();
+      microphones.clear(); localMicrophone.clear(); onStatus('Disconnected');
+    }
   };
   async function gather() {
     if (pc.iceGatheringState === 'complete') return;
@@ -132,7 +151,7 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   }
   async function signal(local) { await pc.setLocalDescription(local); await gather(); return JSON.stringify(pc.localDescription); }
   function read(value,type) { const s = JSON.parse(value); if(s.type !== type || typeof s.sdp !== 'string') throw new Error('Invalid ' + type); return s; }
-  function close() { if(closed) return; closed=true; remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); doc.off('update',handleUpdate); pc.close(); pending.clear(); onStatus('Disconnected'); }
+  function close() { if(closed) return; closed=true; remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); microphones.clear(); localMicrophone.clear(); doc.off('update',handleUpdate); pc.close(); pending.clear(); onStatus('Disconnected'); }
   return {
     async offer() { videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' }); await attachVideo(); audioTransceiver = pc.addTransceiver('audio', { direction: 'sendrecv' }); await attachAudio(); setup(pc.createDataChannel('mob-room', {ordered:true})); onStatus('Waiting for answer'); return signal(await pc.createOffer()); },
     async answer(offer) { await pc.setRemoteDescription(read(offer,'offer'));

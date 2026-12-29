@@ -47,7 +47,9 @@ test('video transceiver and ephemeral presence share the manual connection', asy
     const remoteMic = { kind: 'audio', addEventListener() {} };
     pc.ontrack({ track: remoteMic, streams: [] });
     for (const active of [true, false, true]) pc.dc.onmessage({ data: JSON.stringify({ kind: 'audio-state', active }) });
-    assert.deepEqual(audio, [['peer', remoteMic], ['peer', null], ['peer', remoteMic]]);
+    assert.deepEqual(audio.map(([id, track]) => [id, track]), [['peer', remoteMic], ['peer', null], ['peer', remoteMic]]);
+    assert.equal(audio[0][2], audio[1][2]);
+    assert.ok(audio[2][2] > audio[0][2]);
     const track = { kind: 'video' };
     await peer.setVideo(track);
     assert.equal(pc.transceivers[0].sender.track, track);
@@ -66,7 +68,7 @@ test('video transceiver and ephemeral presence share the manual connection', asy
     pc.dc.onmessage({ data: JSON.stringify({ kind: 'video-state', active: true }) });
     peer.close();
     assert.deepEqual(videos, [stream, null, stream, null]);
-    assert.deepEqual(audio.at(-1), ['peer', null]);
+    assert.deepEqual(audio.at(-1).slice(0, 2), ['peer', null]);
     assert.equal(peer.sendVoice({ type: 'offer' }), false);
     assert.equal(peer.sendPresence({ pointer: 2 }), false);
     const answerer = createPeer(doc);

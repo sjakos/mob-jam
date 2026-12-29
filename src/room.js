@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { createWork } from './work.js';
 
 export const ROOM_ID = 'mob-room-demo-v1';
 export const FIXTURE_IDS = Object.freeze({
@@ -61,6 +62,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
 
   const room = {
     doc,
+    work: createWork(doc),
     snapshot() {
       return Object.fromEntries(COLLECTIONS.map(name => [name, [...maps[name].values()].map(plain)]));
     },

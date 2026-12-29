@@ -1,6 +1,6 @@
 import './group-panel.css';
 
-export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence }) {
+export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence, onMicrophone = () => {}, onLocalMicrophone = () => {}, onMicrophoneClear = () => {} }) {
   container.innerHTML = `
     <div class="row group-heading"><span class="group-light"></span><strong data-room></strong>
       <span data-size></span><small data-server></small><span class="spacer"></span><button type="button" data-leave hidden>Leave room</button></div>
@@ -52,6 +52,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, 
     connection = undefined;
     setPeer(undefined);
     old?.close();
+    onMicrophoneClear();
     token.value = '';
     status('Disconnected');
   }
@@ -78,7 +79,14 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, 
         },
         onRoster(peers, selected) { if (current === attempt) roster(peers, selected); },
         onVoice(id, message) { if (current === attempt) voice.receive(id, message); },
-        onAudio(id, track) { if (current === attempt) voice.audio(id, track); },
+        onAudio(id, track, generation) {
+          if (current !== attempt) return;
+          voice.audio(id, track);
+          onMicrophone(id, track, generation);
+        },
+        onLocalAudio(track, generation) {
+          if (current === attempt) onLocalMicrophone(track, generation);
+        },
         onVideo(stream, id) { if (current === attempt) stage.onVideo(stream, id); },
         onPresence(message) {
           if (current !== attempt) return;

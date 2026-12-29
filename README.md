@@ -68,6 +68,12 @@ Use **Find** or **Ctrl+K** / **⌘K** outside editors to search shared activity 
 
 Run ownership is reported by the participant whose local gateway accepted a shared request. Reports are temporary and unverified. A name alone never establishes ownership. Older runs without a current report can appear under **Unassigned runs**. Private investigations stay outside the feed. See the [stage-first rehearsal](docs/stage-first-rehearsal.md) for a guided check.
 
+## Track shared work
+
+Label a notebook note **Action** to create a shared task. Open **Tasks** beside the stage to accept the action, choose an owner, track blockers, link findings or review the outcome. Use **Track action** to convert a legacy Action note. An away owner stays recorded by their session ID. Choose a current participant explicitly when handing off work.
+
+Task details link to the source note and its agent attempts. **Ask agent** opens the local review dialog. Send the selected context there to start a run. An agent result leaves task resolution to the room. Parked tasks can return to the queue. For follow-up to resolved work, add a linked Action note. Concurrent edits may require reconciliation before work can continue.
+
 ## Room voice
 
 Connect a pair over direct WebRTC or join a [LiveKit room](docs/livekit-rooms.md). On **Stage**, choose **Join voice** and allow microphone access. Use headphones. **Mute** keeps you listening and **Leave voice** releases the microphone. The call works without an API key.

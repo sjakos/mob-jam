@@ -1,0 +1,9 @@
+#tasks {margin:0 0 16px;border-bottom:1px solid var(--line);padding-bottom:10px}
+#tasks summary {cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+#tasks>summary {padding:8px 0}
+[data-task-count] {margin-left:6px;color:var(--quiet);font:var(--caption)}
+.task-panel {display:grid;gap:8px}
+[data-task-list] details {padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+[data-task-list] details>small {display:block;margin:4px 0}
+[data-task-list] button {margin:4px 4px 0 0}
+[data-task-message] {color:var(--danger)}

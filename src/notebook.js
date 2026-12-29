@@ -17,7 +17,7 @@ function safeSource(value) {
 }
 const validImage = image => typeof image === 'string' && image.length <= 90000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
 
-export function mountNotebook(container, { room, identity, storageKey, onAsk = () => {} }) {
+export function mountNotebook(container, { room, identity, storageKey, onAsk = () => {}, onAction = () => {} }) {
   const topicsMap = room.doc.getMap('notebookTopics');
   const notesMap = room.doc.getMap('notebookNotes');
   let topic = 'overview', showAll = false, replyTo = null, selected = null;
@@ -211,6 +211,7 @@ export function mountNotebook(container, { room, identity, storageKey, onAsk = (
     if (pin) note.pin = { x: pin.x, y: pin.y, stageId: pin.stageId };
     if (parentId && notesMap.has(parentId)) note.parentId = parentId;
     notesMap.set(id, note);
+    if (note.label === 'Action') onAction(id);
     return id;
   }
   function attach(id, image) {

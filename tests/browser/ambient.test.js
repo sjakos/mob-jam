@@ -20,7 +20,7 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
       const client = new Client({ name:'ambient-test', version:'1' });
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(worker.mcpUrl),
-          {requestInit:{headers:{authorization:'Bearer ' + worker.tokens['agent-alpha']}}}));
+          {requestInit:{headers:{authorization:'Bearer ' + worker.tokens[agents[0]]}}}));
         const result = await client.callTool({name:'agent_context',arguments:{}});
         const context = JSON.parse(result.content[0].text);
         calls.push({agents,context});
@@ -28,6 +28,12 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
           const results = await runWorkers(worker, agents, signal);
           finished.resolve(results);
           return results;
+        }
+        if (agents[0] === 'agent-beta' && calls.length === 2) {
+          await client.callTool({name:'report_assignment',arguments:{
+            invocationId:context.invocations[0].id,status:'failed',
+          }});
+          return;
         }
         await client.callTool({name:'report_assignment',arguments:{
           invocationId:context.invocations[0].id,status:'completed',artifact:{kind:'review',summary:'Documented retries'},
@@ -67,6 +73,7 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
   assert.equal(published.text,'Describe retry behavior.');
   assert.equal(notes.get(published.parentId).topic,'overview');
   assert.equal(calls.length,0);
+  assert.doesNotMatch(JSON.stringify(host.room.snapshot()), /private client|Internal escalation/);
   await page.click('#ask-note [type=submit]');
   await page.selectOption('[data-nb-topic]','questions');
   await page.waitForSelector('.nb-result span:text-is("completed")', { timeout: real ? 125000 : 10000 });
@@ -74,6 +81,16 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
   assert.equal(calls.length,1);
   assert.deepEqual(calls[0].agents,['agent-alpha']);
   assert.doesNotMatch(JSON.stringify(calls),/Internal escalation|private client/);
+  await page.click('#tasks > summary');
+  const task = page.locator('#tasks details').filter({ hasText: 'Describe retry behavior.' });
+  await task.locator('summary').click();
+  await task.getByRole('button', { name: 'Inspect source and agent runs' }).click();
+  await page.locator('#inspector [data-run-list] button').filter({ hasText: 'Hermes' }).click();
+  if (!real) assert.match(await page.innerText('#inspector [data-result]'), /Documented retries/);
+  await page.click('#inspector [data-return-action]');
+  assert.match(await page.innerText('#inspector h3'), /Describe retry behavior/);
+  await page.click('#inspector [data-back]');
+  assert.equal(calls.length,1);
   await manual('The invitation retries need a private exception. Let’s park that.');
   assert.match(await page.innerText('[data-ambient-context]'), /private exception/);
   assert.equal(await page.inputValue('[data-ambient-text]'), "Let's park that.");
@@ -91,4 +108,17 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
   assert.equal(await page.inputValue('#ask-note [name=query]'),'');
   await page.click('#ask-note [data-close]');
   assert.equal(calls.length,1);
+  if (!real) {
+    await task.getByRole('button', { name:'Inspect source and agent runs' }).click();
+    for (const state of ['failed','completed']) {
+      await page.click('#inspector [data-ask-source]');
+      await page.check('#ask-note [value=agent-beta]');
+      await page.click('#ask-note [type=submit]');
+      await page.locator('#inspector [data-run-list] button').filter({hasText:'Codex · ' + state}).waitFor();
+    }
+    assert.equal(await page.locator('#inspector [data-run-list] button').count(),3);
+    await page.click('#inspector [data-back]');
+    assert.match(await task.innerText(), /proposed/);
+    assert.equal(calls.length,3);
+  }
 });
