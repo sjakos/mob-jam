@@ -9,3 +9,31 @@
 .facilitator .draft{border-top:1px solid #dbe3dd;padding-top:12px}
 .facilitator [data-active=true]{background:#ffe6d2;color:#793717}
 .facilitator .caption{max-height:100px;overflow:auto;overflow-wrap:anywhere}
+
+header nav a{color:#285b47;text-decoration:none;font-weight:600;padding:6px 8px;border-radius:6px}
+header nav a:hover{background:#eef3ef}
+#floor{display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,30vw,490px);align-items:start;gap:16px;padding:18px 22px;border-bottom:1px solid #cbdcd3}
+.broadcast{min-width:0}
+#floor .shared-stage{margin:0}
+#floor .stage-screen{height:auto;aspect-ratio:16/9;max-height:65vh}
+#notebook{background:white;border:1px solid #cbdcd3;border-radius:14px;padding:16px;--nb-accent:#285b47;--nb-ink:#202a28}
+#notebook .nb-history{max-height:clamp(250px,32vh,470px);overflow:auto}
+#agent-activity{padding:13px 2px;color:#53675c;display:flex;gap:6px;flex-wrap:wrap;max-height:138px;overflow:auto}
+#agent-activity button{font-size:12px;text-align:left;overflow-wrap:anywhere}
+#ask-note{width:min(540px,95vw);padding:22px;border:1px solid #b6d2c5;border-radius:16px;color:inherit}
+#ask-note::backdrop{background:#0a231d66}
+#ask-note form{gap:14px}
+#ask-note [hidden]{display:none}
+#ask-note input[type=checkbox]{width:auto;accent-color:#285b47}
+#ask-note pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;background:#f1f5f3;padding:12px;font:inherit;border-radius:8px;margin:8px 0}
+#ask-note img{max-width:100%;max-height:175px}
+#ask-note .more-notes{max-height:130px;overflow:auto;overflow-wrap:anywhere}
+@media(max-width:840px){#floor{grid-template-columns:1fr;padding:12px}header,header .row{flex-wrap:wrap}}
+.private-chat{padding:12px 16px;background:#fff;border:1px solid #cbdcd3;border-radius:12px}
+.private-chat summary{cursor:pointer;font-weight:650}
+.private-chat small{font-weight:400}
+.private-chat form,.private-chat section{margin-top:10px}
+.private-chat [hidden]{display:none}
+.private-log{white-space:pre-wrap;overflow-wrap:anywhere;max-height:190px;overflow:auto}
+#previews{margin-top:14px;color:#f0f5ff}
+#previews:not(:has(iframe)){display:none}

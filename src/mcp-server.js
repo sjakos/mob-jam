@@ -56,7 +56,12 @@ export async function startMcpServer(room, { port = 0, tokens = {} } = {}) {
 
     const mcp = new McpServer({ name: 'mob-room', version: '0.1.0' });
     const send = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
-    mcp.tool('agent_context', 'Read context visible to this agent', {}, async () => send(await room.agentContext(agentId)));
+    mcp.tool('agent_context', 'Read context visible to this agent', {}, async () => {
+      const result = send(await room.agentContext(agentId));
+      const image = room.approvedImage?.(agentId);
+      if (image) result.content.push({ type: 'image', mimeType: 'image/jpeg', data: image });
+      return result;
+    });
     mcp.tool('list_assignments', 'List assignments visible to this agent', {}, async () => send((await room.listAssignments(agentId)).filter(item => item.status === 'assigned')));
     mcp.tool('report_assignment', 'Report assignment progress or result', {
       invocationId: z.string().min(1), status: z.enum(['running', 'completed', 'failed']), artifact: z.record(z.string(), z.unknown()).optional(),

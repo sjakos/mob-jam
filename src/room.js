@@ -69,7 +69,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    publishProposal({ id, kind, text, focusId, agents }) {
+    publishProposal({ id, kind, text, focusId, agents, noteId, objective }) {
       if (!maps.objects.has(focusId)) throw new Error('Missing focus');
       const objectId = 'proposal-' + id;
       if (maps.objects.has(objectId) || maps.views.has('card-' + id) || maps.relations.has('link-' + id))
@@ -80,7 +80,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
         if (agent?.role !== 'agent' || agent.revoked || !maps.participants.has(agent.sponsorId)
             || maps.invocations.has(taskId)) throw new Error('Worker unavailable');
         return { id: taskId, agentId, sponsorId: agent.sponsorId, objectIds: [objectId],
-          objective: 'Review this ' + kind + ' and recommend a change and an acceptance test.' };
+          ...(noteId ? { noteId } : {}), objective: objective || 'Review this ' + kind + ' and recommend a change and an acceptance test.' };
       });
       return doc.transact(() => {
         putRecord(maps.objects, { id: objectId, type: kind, title: text.split('\n')[0].slice(0, 80),
@@ -148,7 +148,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
     removeView(id) {
       return maps.views.delete(id);
     },
-    assign({ id, sponsorId, agentId, objectIds, objective }) {
+    assign({ id, sponsorId, agentId, objectIds, objective, noteId }) {
       assertString(sponsorId, 'sponsorId');
       assertString(agentId, 'agentId');
       assertString(objective, 'objective');
@@ -164,6 +164,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
         agentId,
         objectIds: [...new Set(objectIds)],
         objective,
+        ...(noteId ? { noteId } : {}),
         status: 'assigned',
         createdAt: Date.now(),
       };
@@ -209,6 +210,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
         if (artifact !== undefined && existingArtifact && !sameArtifact(plain(existingArtifact), artifact, invocationId, agentId)) throw new Error(`Artifact replay conflicts for invocation: ${invocationId}`);
         doc.transact(() => {
           item.set('status', status);
+          if (TERMINAL.has(status)) item.set('completedAt', Date.now());
           if (artifact !== undefined && !existingArtifact) putRecord(maps.artifacts, { ...artifact, id: invocationId, invocationId, agentId });
         });
         return plain(item);

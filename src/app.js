@@ -1,3 +1,8 @@
+import { mountPreviews } from './preview.js';
+import { mountPrivateThread } from './private-thread.js';
+import { mountNotebook } from './notebook.js';
+import { mountStage } from './stage.js';
+import { askFromNote } from './ask-from-note.js';
 import { mountFacilitator } from './live-panel.js';
 import './style.css';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -17,20 +22,48 @@ let peer, stopBridge;
 const error=e=>{$('error').textContent=e?.message||String(e);};
 const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){error(err);}};
 app.innerHTML=`
-<header><div class="brand"><span class="logo">M</span><div><h1>Engineering room</h1><small>Shared workspace · local fixture</small></div></div><div class="row"><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
-<div class="layout">
+<header><div class="brand"><span class="logo">M</span><div><h1>Mob</h1><small>Shared engineering room</small></div></div><div class="row"><nav class="row"><a href="#floor">Stage</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
+<section id="floor">
+  <div class="broadcast"><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="private"></div><div id="previews"></div></div>
+  <section id="notebook"></section>
+</section>
+<div class="layout" id="workspace">
 <aside><p class="section-label">Participants</p><div id="participants"></div><div class="divider"></div><p class="section-label">Shared objects</p><div id="objects"></div></aside>
 <main class="center"><div class="toolbar"><div><h2>Design board</h2><small>Live object references</small></div><button id="add-view">+ Reference card</button></div><div class="board" id="board"></div><section class="work"><div class="row"><h2>Work list</h2><span class="spacer"></span><small>Same shared objects</small></div><div id="worklist"></div><div id="generated"></div></section><p id="error" class="err" role="alert"></p></main>
-<aside class="right"><h2 style="margin-bottom:14px">Session controls</h2><div class="panel"><h3>Peer connection</h3><p class="muted">Exchange the offer and answer with a trusted peer. No content server.</p><label class="tiny" for="incoming">Received signal</label><textarea id="incoming" class="signal" spellcheck="false" placeholder="Paste peer signal"></textarea><div class="row"><button id="offer">Offer</button><button id="answer">Answer</button><button id="accept">Accept</button></div><label class="tiny" for="outgoing">Send this signal</label><textarea id="outgoing" class="signal" readonly spellcheck="false"></textarea><div class="row"><button id="disconnect">Disconnect</button><span id="peer-status" class="muted tiny">Disconnected</span></div></div>
+<aside id="connections" class="right"><h2 style="margin-bottom:14px">Session controls</h2><div class="panel"><h3>Peer connection</h3><p class="muted">Exchange the offer and answer with a trusted peer. No content server.</p><label class="tiny" for="incoming">Received signal</label><textarea id="incoming" class="signal" spellcheck="false" placeholder="Paste peer signal"></textarea><div class="row"><button id="offer">Offer</button><button id="answer">Answer</button><button id="accept">Accept</button></div><label class="tiny" for="outgoing">Send this signal</label><textarea id="outgoing" class="signal" readonly spellcheck="false"></textarea><div class="row"><button id="disconnect">Disconnect</button><span id="peer-status" class="muted tiny">Disconnected</span></div></div>
 <div class="panel"><h3>Local agent gateway</h3><p class="muted">Use the bridge token printed by your local host. Agent tokens never enter the board.</p><label class="tiny" for="bridge-url">Host URL</label><input id="bridge-url" value="${escape(location.origin)}"><label class="tiny" for="bridge-token">Bridge token</label><input id="bridge-token" type="password" autocomplete="off"><div class="row"><button id="bridge-connect">Connect</button><button id="bridge-stop">Stop</button></div><p id="bridge-status" class="muted">Disconnected</p></div>
 <div class="panel"><h3>Delegate work</h3><div class="stack"><select id="assign-agent" aria-label="Agent"></select><select id="assign-object" aria-label="Object"></select><input id="objective" placeholder="Objective" aria-label="Objective"><button id="assign" class="primary">Assign work</button></div><div id="runs"></div></div>
 </aside></div>`;
+
+const notebook = mountNotebook($('notebook'), {
+  room, onAsk: note => askFromNote(note, notebook.notes()),
+});
+const stage = mountStage($('stage'), { getPeer: () => peer, notebook });
+mountPreviews($('previews'), { room, notebook });
+
+function showActivity(invocations) {
+  const activity = $('agent-activity');
+  const jobs = invocations.filter(i => i.noteId).sort((a,b) => b.createdAt - a.createdAt);
+  if (!jobs.length) {
+    activity.textContent = 'Add a note or pin, then choose Ask agent to explore it in parallel.';
+    return;
+  }
+  const notes = new Map(notebook.notes().map(n => [n.id,n]));
+  activity.replaceChildren(...jobs.slice(0,12).map(job => {
+    const button = document.createElement('button');
+    const note = notes.get(job.noteId);
+    button.textContent = [job.agentId === 'agent-alpha' ? 'Hermes' : 'Codex', job.status,
+      note?.topicTitle, note?.text?.slice(0,45)].filter(Boolean).join(' · ');
+    button.onclick = () => notebook.focus(job.noteId);
+    return button;
+  }));
+}
 
 function statusInput(o,viewId){return `<select data-object="${escape(o.id)}" data-field="status" data-view="${escape(viewId)}" aria-label="Status ${escape(o.title)}">${[...new Set([...statuses,o.status])].map(s=>`<option value="${escape(s)}" ${s===o.status?'selected':''}>${escape(s)}</option>`).join('')}</select>`;}
 function input(o,field,view){return `<input data-object="${escape(o.id)}" data-field="${field}" data-view="${escape(view)}" value="${escape(o[field])}" aria-label="${field} ${escape(o.title)}">`;}
 function table(objects,viewId){return `<table><thead><tr><th>Object</th><th>Status</th></tr></thead><tbody>${objects.map(o=>`<tr><td>${input(o,'title',viewId)}</td><td>${statusInput(o,viewId)}</td></tr>`).join('')}</tbody></table>`;}
 function render(){
-  const s=room.snapshot();const focused=document.activeElement;const edit=focused?.dataset?.object?{object:focused.dataset.object,field:focused.dataset.field,view:focused.dataset.view,value:focused.value,start:focused.selectionStart,end:focused.selectionEnd}:null;
+  const s=room.snapshot();showActivity(s.invocations);const focused=document.activeElement;const edit=focused?.dataset?.object?{object:focused.dataset.object,field:focused.dataset.field,view:focused.dataset.view,value:focused.value,start:focused.selectionStart,end:focused.selectionEnd}:null;
   $('participants').innerHTML=s.participants.map(p=>`<div class="person"><span class="avatar ${p.role==='agent'?'agent':''}">${p.role==='agent'?'AI':escape(p.name?.[0]||'H')}</span><div>${escape(p.name)}<small>${escape(p.revoked?'Revoked':p.role)}</small></div></div>`).join('');
   $('objects').innerHTML=s.objects.map(o=>`<div class="person"><span class="avatar">▤</span><span>${escape(o.title)}</span></div>`).join('');
   const byId=new Map(s.objects.map(o=>[o.id,o]));
@@ -50,7 +83,20 @@ app.addEventListener('change',safe(e=>{const t=e.target;if(t.dataset.object){roo
 app.addEventListener('click',safe(e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;if(id)room.removeView(id);}));
 $('add-view').onclick=safe(()=>{const o=room.snapshot().objects[0];room.createView({id:crypto.randomUUID(),kind:'object-card',objectId:o.id,title:o.title});});
 $('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});$('objective').value='';});
-function newPeer(){$('outgoing').value='';peer?.close();peer=createPeer(room.doc,text=>{$('peer-status').textContent=text;$('peer-pill').textContent=text;});return peer;}
+function newPeer() {
+  $('outgoing').value = '';
+  peer?.close();
+  const connection = createPeer(room.doc, text => {
+    if (peer !== connection) return;
+    $('peer-status').textContent = $('peer-pill').textContent = text;
+    stage.onStatus(text);
+  }, {
+    onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
+    onPresence: message => { if (peer === connection) stage.onPresence(message); },
+  });
+  peer = connection;
+  return peer;
+}
 $('offer').onclick=safe(async()=>{$('outgoing').value=await newPeer().offer();});
 $('answer').onclick=safe(async()=>{$('outgoing').value=await newPeer().answer($('incoming').value);});
 $('accept').onclick=safe(async()=>{if(!peer)throw Error('Create an offer first');await peer.accept($('incoming').value);});
@@ -83,5 +129,8 @@ room.doc.on('update', trackSave);
 trackSave();
 
 fetch('/live/status').then(r => r.json()).then(config => {
-  if (config.enabled) mountFacilitator(document.querySelector('.center'), config);
+  if (config.enabled) {
+    mountPrivateThread($('private'), notebook);
+    mountFacilitator(document.querySelector('.center'), config);
+  }
 }).catch(() => {}); // Standalone static builds have no local gateway.

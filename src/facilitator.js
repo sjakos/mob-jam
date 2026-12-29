@@ -2,6 +2,29 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { startMcpServer } from './mcp-server.js';
 import { runWorkers } from '../scripts/facilitator-workers.js';
+import { createRoom, seedRoom } from './room.js';
+import { contextText, objectives } from './note-context.js';
+import { researchPublic } from '../scripts/public-research.js';
+
+const privateTurn = z.object({
+  question: z.string().trim().min(1).max(12000),
+  agent: z.enum(['agent-alpha','agent-beta']),
+}).strict();
+const prototype = z.object({
+  title: z.string().trim().min(1).max(150),
+  description: z.string().trim().min(1).max(600),
+  action: z.string().trim().min(1).max(100),
+  success: z.string().trim().min(1).max(400),
+}).strict();
+
+const ask = z.object({
+  id: z.uuid(), noteId: z.uuid(),
+  agents: z.array(z.enum(['agent-alpha','agent-beta'])).min(1).max(2).refine(a => new Set(a).size === a.length),
+  mode: z.enum(['document','options','critique','research','prototype']),
+  noteIds: z.array(z.uuid()).max(8),
+  text: z.string().min(1).max(12000),
+  image: z.string().max(90000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/).optional(),
+}).strict();
 
 const approval = z.object({
   id: z.uuid(), kind: z.enum(['observation', 'requirement', 'decision']),
@@ -11,15 +34,16 @@ const approval = z.object({
 
 // Use a short-lived gateway per approval. Other pending jobs and later peer edits
 // must never enter a worker's context without another approval.
-export function facilitator(room, execute = runWorkers) {
+export function facilitator(room, execute = runWorkers, research = researchPublic) {
   const controller = new AbortController();
   const jobs = new Set();
-  async function dispatch(tasks, object) {
+  async function dispatch(target, tasks, object, image, query) {
     const tokens = Object.fromEntries(tasks.map(task => [task.agentId, randomUUID()]));
     const ids = new Set(tasks.map(task => task.id));
     const scoped = {
+      approvedImage() { return image?.split(',')[1]; },
       snapshot() {
-        const s = room.snapshot();
+        const s = target.snapshot();
         return { ...s, invocations: s.invocations.filter(i => ids.has(i.id)), artifacts: s.artifacts.filter(a => ids.has(a.invocationId)) };
       },
       listAssignments(agent) { return tasks.filter(t => t.agentId === agent).map(task => ({
@@ -29,11 +53,21 @@ export function facilitator(room, execute = runWorkers) {
       createAgentView() { throw new Error('Review only'); },
       report(agent, update) {
         if (!tasks.some(t => t.agentId === agent && t.id === update.invocationId)) throw new Error('Outside review');
-        return room.report(agent, update);
+        if (object.type === 'prototype' && update.status === 'completed') {
+          prototype.parse(update.artifact?.prototype);
+        }
+        return target.report(agent, update);
       },
     };
     let gateway;
     try {
+      if (query) {
+        const task = tasks[0];
+        target.report(task.agentId, { invocationId: task.id, status: 'running' });
+        const findings = await research(query, controller.signal);
+        target.report(task.agentId, { invocationId: task.id, status: 'completed', artifact: { kind: 'research', ...findings } });
+        return;
+      }
       gateway = await startMcpServer(scoped, { tokens });
       await execute({ room: scoped, tokens, mcpUrl: gateway.url }, Object.keys(tokens), controller.signal);
     } finally {
@@ -41,22 +75,62 @@ export function facilitator(room, execute = runWorkers) {
       for (const task of tasks) {
         const current = scoped.snapshot().invocations.find(i => i.id === task.id);
         if (['assigned','running'].includes(current?.status)) {
-          room.report(task.agentId, { invocationId: task.id, status: 'failed' });
+          target.report(task.agentId, { invocationId: task.id, status: 'failed' });
         }
       }
     }
   }
+  function publish(data, image, query) {
+    const tasks = room.publishProposal(data);
+    if (tasks.length) {
+      const object = room.snapshot().objects.find(o => o.id === 'proposal-' + data.id);
+      const job = dispatch(room, tasks, object, image, query).catch(() => console.error('Worker request failed.'));
+      jobs.add(job);
+      job.finally(() => jobs.delete(job));
+    }
+    return { id: data.id, tasks: tasks.map(t => t.id) };
+  }
   return {
-    approve(input) {
-      const data = approval.parse(input);
-      const tasks = room.publishProposal(data);
-      if (tasks.length) {
-        const object = room.snapshot().objects.find(o => o.id === 'proposal-' + data.id);
-        const job = dispatch(tasks, object).catch(() => console.error('Facilitator review failed.'));
-        jobs.add(job);
-        job.finally(() => jobs.delete(job));
+    async privateAnswer(input) {
+      const { question, agent } = privateTurn.parse(input);
+      // This temporary document has no connection to the shared room, peer or IndexedDB.
+      const isolated = seedRoom(createRoom());
+      const id = randomUUID();
+      const tasks = isolated.publishProposal({ id, kind: 'question', focusId: 'object-brief', text: question,
+        agents: [agent], objective: 'Answer the final question in the private discussion. Be concise.' });
+      const object = isolated.snapshot().objects.find(o => o.id === 'proposal-' + id);
+      const job = dispatch(isolated, tasks, object);
+      jobs.add(job);
+      try {
+        await job;
+        const response = isolated.snapshot();
+        const summary = response.artifacts[0]?.summary;
+        if (response.invocations[0]?.status !== 'completed' || typeof summary !== 'string' || !summary.trim())
+          throw new Error('Missing private result');
+        return { summary };
+      } finally {
+        jobs.delete(job);
+        isolated.doc.destroy();
       }
-      return { id: data.id, tasks: tasks.map(t => t.id) };
+    },
+    approve(input) { return publish(approval.parse(input)); },
+    ask(input) {
+      const data = ask.parse(input);
+      const notes = room.doc.getMap('notebookNotes');
+      const source = notes.get(data.noteId);
+      if (!source) throw new Error('Note not synced');
+      const query = data.mode === 'research';
+      if (query) {
+        if (data.agents.length !== 1 || data.agents[0] !== 'agent-beta' || data.image ||
+            data.noteIds.length || !data.text.trim() || data.text.length > 500) throw new Error('Public query only');
+      } else {
+        const selected = data.noteIds.map(id => notes.get(id));
+        if (data.noteIds[0] !== data.noteId || selected.some(n => !n) || contextText(selected) !== data.text)
+          throw new Error('Notes changed');
+        if (data.image && (!source.pin || source.image !== data.image)) throw new Error('Image changed');
+      }
+      return publish({ ...data, kind: data.mode, focusId: 'object-board', objective: objectives[data.mode] },
+        data.image, query ? data.text : undefined);
     },
     async close() {
       controller.abort();

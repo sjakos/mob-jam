@@ -16,7 +16,8 @@
     "rehearse": "node scripts/rehearse.js",
     "test:rehearsal": "node scripts/check-rehearsal.js",
     "facilitate": "node --env-file-if-exists=.env src/host.js --facilitator",
-    "test:facilitator": "TEST_LIVE_WORKERS=1 node --test tests/browser/facilitator.test.js"
+    "test:facilitator": "TEST_LIVE_WORKERS=1 node --test tests/browser/facilitator.test.js",
+    "test:mob": "TEST_MOB_WORKERS=1 node --test tests/browser/parallel.test.js tests/browser/private.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

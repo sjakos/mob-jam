@@ -38,9 +38,13 @@ git diff -- .beads/issues.jsonl
 
 The snapshot includes project memories. Keep secrets, private transcripts, repository credentials and personal notes out of it. A fresh bootstrap imports issue records and memories. It does not reproduce Dolt history or synchronize active clones. Use `bd backup init <directory>` and `bd backup sync` for a full database backup to a separate location. No Git or Dolt remote is configured in the original workspace.
 
+## Share a stage and work in parallel
+
+Follow the [two-engineer stage rehearsal](docs/multiplexed-room.md) to share two windows, pin feedback, branch the discussion and send selected evidence to your own Hermes and Codex workers. Direct screen sharing and local worker dispatch work without a GPT-Live key.
+
 ## Facilitate a walkthrough
 
-Run `npm run build` and `npm run facilitate` for the [opt-in GPT-Live facilitator](docs/facilitator.md). Review private drafts before publishing or requesting Hermes and Codex reviews. Set `OPENAI_API_KEY` on the host for microphone and screen sharing. Manual drafts work without it.
+Run `npm run build` and `npm run facilitate` for the [opt-in GPT-Live facilitator](docs/facilitator.md). Review private drafts before publishing or requesting Hermes and Codex reviews. Set `OPENAI_API_KEY` on the host to send microphone and screen context to GPT-Live. Manual drafts work without it.
 
 ## Rehearse with two engineers
 

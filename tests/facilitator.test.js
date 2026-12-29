@@ -59,3 +59,24 @@ test('approved worker sees only the original approved card and cannot report on 
   await runner.close();
   assert.deepEqual(room.snapshot().invocations.map(i => i.status), ['assigned','failed']);
 });
+
+test('note dispatch rejects stale evidence and mixed public/private requests before starting workers', async t => {
+  const room = seedRoom(createRoom());
+  const unexpected = () => assert.fail('unapproved dispatch');
+  const gateway = facilitator(room, unexpected, unexpected);
+  t.after(() => gateway.close());
+  const noteId = randomUUID();
+  room.doc.getMap('notebookNotes').set(noteId, {
+    id: noteId, topic: 'Invite', label: 'Question', text: 'Retry?',
+    pin: { x: 0.25, y: 0.5 }, image: 'data:image/jpeg;base64,/9j/AAAA',
+  });
+  const request = {
+    id: randomUUID(), noteId, noteIds: [noteId], agents: ['agent-beta'], mode: 'options',
+    text: '[Invite / Question · pin 25% across, 50% down] Retry?',
+  };
+  assert.throws(() => gateway.ask({...request, text: 'Old revision'}), /Notes changed/);
+  assert.throws(() => gateway.ask({...request, image: 'data:image/jpeg;base64,/9j/BBBB'}), /Image changed/);
+  assert.throws(() => gateway.ask({...request, mode: 'research'}), /Public query only/);
+  assert.throws(() => gateway.ask({...request, mode: 'research', noteIds: [], image: 'data:image/jpeg;base64,/9j/AAAA'}), /Public query only/);
+  assert.equal(room.snapshot().invocations.length, 0);
+});

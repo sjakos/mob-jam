@@ -20,14 +20,18 @@ export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=sec
   const room = seedRoom(createRoom());
   const fixture = await createFixtureRepo();
   const mcp = await startMcpServer(room,{port:mcpPort,tokens});
-  const assistant = live && facilitator(room, live.execute);
+  const assistant = live && facilitator(room, live.execute, live.research);
+  const uploads = new Map();
+  const syncEpoch = secret();
+  let syncRevision = 0;
+  room.doc.on('update', () => { syncRevision++; });
   const server = createServer(async (req,res) => {
     if(!allowedHost(req.headers.host) || !allowedOrigin(req.headers.origin,req.headers.host)) return respond(res,403,{error:'Host/origin refused'});
     try {
       if (req.url === '/live/status' && req.method === 'GET') {
         return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey });
       }
-      if (req.method === 'POST' && ['/sync', '/live', '/live/approve'].includes(req.url)) {
+      if (req.method === 'POST' && ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url)) {
         const token = /^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
         if (!equal(token,bridgeToken)) return respond(res,401,{error:'Invalid bridge token'});
         const buffers=[];let size=0;
@@ -36,6 +40,14 @@ export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=sec
           if (!assistant) return respond(res, 404, { error: 'Facilitator disabled' });
           if (size > 128000) return respond(res, 413, { error: 'Too large' });
           const body = Buffer.concat(buffers).toString();
+          if (req.url === '/private/ask') {
+            try { return respond(res, 200, await assistant.privateAnswer(JSON.parse(body))); }
+            catch { return respond(res, 502, { error: 'Private worker failed' }); }
+          }
+          if (req.url === '/notes/ask') {
+            try { return respond(res, 201, assistant.ask(JSON.parse(body))); }
+            catch { return respond(res, 409, { error: 'Check selection and allow notes to sync.' }); }
+          }
           if (req.url === '/live/approve') {
             try { return respond(res, 201, assistant.approve(JSON.parse(body))); }
             catch { return respond(res, 400, { error: 'Invalid or duplicate proposal' }); }
@@ -48,9 +60,42 @@ export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=sec
           } catch { return respond(res, 502, { error: 'Live connection failed' }); }
         }
         const data=JSON.parse(Buffer.concat(buffers).toString());
-        if(typeof data.update!=='string'||typeof data.vector!=='string') return respond(res,400,{error:'Invalid sync message'});
-        Y.applyUpdate(room.doc,Buffer.from(data.update,'base64'),'local-bridge');
-        return respond(res,200,{update:Buffer.from(Y.encodeStateAsUpdate(room.doc,Buffer.from(data.vector,'base64'))).toString('base64')});
+        // Chunk assembly is restricted to authenticated bridge clients.
+        if (data.chunk !== undefined) {
+          const now = Date.now();
+          for (const [key, entry] of uploads) if (now - entry.time > 60_000) uploads.delete(key);
+          if (typeof data.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(data.id) ||
+              typeof data.chunk !== 'string' || !Number.isSafeInteger(data.index) ||
+              typeof data.final !== 'boolean') return respond(res,400,{error:'Invalid chunk'});
+          let entry = uploads.get(data.id);
+          if (!entry && data.index === 0 && uploads.size < 16) {
+            entry = {parts:[], size:0, time:now};
+            uploads.set(data.id,entry);
+          }
+          if (!entry || data.index !== entry.parts.length) return respond(res,409,{error:'Invalid chunk order'});
+          const part = Buffer.from(data.chunk,'base64');
+          entry.size += part.length;
+          entry.time = now;
+          if (entry.size > 128_000_000) { uploads.delete(data.id); return respond(res,413,{error:'Update too large'}); }
+          entry.parts.push(part);
+          if (data.final) {
+            uploads.delete(data.id);
+            Y.applyUpdate(room.doc,Buffer.concat(entry.parts),'local-bridge');
+          }
+          return respond(res,200,{ok:true});
+        }
+        if (data.push === true && typeof data.update === 'string') {
+          Y.applyUpdate(room.doc,Buffer.from(data.update,'base64'),'local-bridge');
+          return respond(res,200,{ok:true});
+        }
+        if (typeof data.vector !== 'string' || (data.update !== undefined && typeof data.update !== 'string'))
+          return respond(res,400,{error:'Invalid sync message'});
+        if (data.update !== undefined) Y.applyUpdate(room.doc,Buffer.from(data.update,'base64'),'local-bridge');
+        return respond(res,200,{
+          revision:syncEpoch + ':' + syncRevision,
+          vector:Buffer.from(Y.encodeStateVector(room.doc)).toString('base64'),
+          update:data.revision === syncEpoch + ':' + syncRevision && data.update === undefined ? null : Buffer.from(Y.encodeStateAsUpdate(room.doc,Buffer.from(data.vector,'base64'))).toString('base64')
+        });
       }
       if(req.method!=='GET') return respond(res,405,{error:'Method not allowed'});
       const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
