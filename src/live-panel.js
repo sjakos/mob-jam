@@ -1,3 +1,4 @@
+import { gatewayHeaders } from './gateway-headers.js';
 import { connectLive } from './live-media.js';
 
 export function mountFacilitator(parent, { configured, ambient }) {
@@ -87,7 +88,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
       for (const control of form.elements) control.disabled = true;
       try {
         const response = await fetch('/live/approve', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          method: 'POST', headers: gatewayHeaders(token),
           body: JSON.stringify(body),
         });
         if (!response.ok) throw new Error();

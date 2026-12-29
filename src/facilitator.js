@@ -34,7 +34,7 @@ const approval = z.object({
 
 // Use a short-lived gateway per approval. Other pending jobs and later peer edits
 // must never enter a worker's context without another approval.
-export function facilitator(room, execute = runWorkers, research = researchPublic) {
+export function facilitator(room, execute = runWorkers, research = researchPublic, requestedBy) {
   const controller = new AbortController();
   const jobs = new Set();
   async function dispatch(target, tasks, object, image, query) {
@@ -53,8 +53,10 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
       createAgentView() { throw new Error('Review only'); },
       report(agent, update) {
         if (!tasks.some(t => t.agentId === agent && t.id === update.invocationId)) throw new Error('Outside review');
-        if (object.type === 'prototype' && update.status === 'completed') {
-          prototype.parse(update.artifact?.prototype);
+        if (update.status === 'completed') {
+          const { kind, summary } = update.artifact ?? {};
+          if (kind !== 'review' || typeof summary !== 'string' || !summary.trim()) throw new Error('A review summary is required');
+          if (object.type === 'prototype') prototype.parse(update.artifact.prototype);
         }
         return target.report(agent, update);
       },
@@ -81,7 +83,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
     }
   }
   function publish(data, image, query) {
-    const tasks = room.publishProposal(data);
+    const tasks = room.publishProposal({ ...data, requestedBy });
     if (tasks.length) {
       const object = room.snapshot().objects.find(o => o.id === 'proposal-' + data.id);
       const job = dispatch(room, tasks, object, image, query).catch(() => console.error('Worker request failed.'));

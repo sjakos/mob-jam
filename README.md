@@ -50,7 +50,13 @@ Keep credentials, private transcripts and personal notes out of issues, memories
 
 Follow the [two-engineer stage rehearsal](docs/multiplexed-room.md) to share two windows, pin feedback, branch the discussion and send selected evidence to your own Hermes and Codex workers. Direct screen sharing and local worker dispatch work without a GPT-Live key.
 
-The optional [three-peer transport experiment](docs/spikes/group-media.md) measures selective video subscriptions with direct mesh and self-hosted LiveKit. The room itself still connects two peers directly.
+For two people, `npm run facilitate` uses direct WebRTC with manual signaling. For larger mobs, [set up an optional LiveKit room](docs/livekit-rooms.md). Each participant uses a separate invitation, a local host and their own authenticated workers. The organizer alone needs the LiveKit signing credentials.
+
+```sh
+npm run group -- wss://your-livekit-host.example ux-review-01 alex
+```
+
+The [three-peer transport comparison](docs/spikes/group-media.md) covers selective subscriptions and hosting tradeoffs.
 
 ## Ambient facilitation
 

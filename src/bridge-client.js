@@ -1,3 +1,4 @@
+import { gatewayHeaders } from './gateway-headers.js';
 import * as Y from 'yjs';
 
 // Optional localhost bridge to a participant's own MCP gateway. Full room access is for a trusted human replica only.
@@ -13,7 +14,7 @@ export function connectBridge(doc, {url, token, onStatus = () => {}}) {
   const record = (update, origin) => { if (origin !== 'bridge') pending.push(update); };
   doc.on('update', record);
   async function post(data) {
-    const result = await fetch(target, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+token}, body:JSON.stringify(data), signal:controller.signal});
+    const result = await fetch(target, {method:'POST', headers: gatewayHeaders(token), body:JSON.stringify(data), signal:controller.signal});
     if (!result.ok) throw Error('Bridge refused connection ('+result.status+')');
     return result.json();
   }

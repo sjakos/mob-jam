@@ -1,3 +1,4 @@
+import { gatewayHeaders } from './gateway-headers.js';
 import { contextText, objectives } from './note-context.js';
 
 export function askFromNote(note, notes, suggestion) {
@@ -83,7 +84,7 @@ export function askFromNote(note, notes, suggestion) {
     submit.disabled = true;
     try {
       const result = await fetch('/notes/ask', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type':'application/json' },
+        method: 'POST', headers: gatewayHeaders(token),
         body: JSON.stringify(body),
       });
       if (!result.ok) {

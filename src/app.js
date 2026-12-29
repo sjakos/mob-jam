@@ -1,3 +1,5 @@
+import { bindGateway } from './gateway-headers.js';
+import { mountGroupPanel } from './group-panel.js';
 import { mountPreviews } from './preview.js';
 import { mountPrivateThread } from './private-thread.js';
 import { mountNotebook } from './notebook.js';
@@ -11,8 +13,12 @@ import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
 import { createPeer } from './peer.js';
 import { connectBridge } from './bridge-client.js';
 
+const config = await fetch('/live/status').then(r => r.json()).catch(() => ({}));
+const group = config.group;
+bindGateway(group);
+const storageKey = group ? 'mob-group-v1:' + JSON.stringify([group.url, group.room, group.identity]) : 'mob-room-v1';
 const room=createRoom();
-const persistence=new IndexeddbPersistence('mob-room-v1',room.doc);
+const persistence=new IndexeddbPersistence(storageKey,room.doc);
 await persistence.whenSynced;
 seedRoom(room);
 const $=id=>document.getElementById(id);
@@ -37,7 +43,7 @@ app.innerHTML=`
 </aside></div>`;
 
 const notebook = mountNotebook($('notebook'), {
-  room, onAsk: note => askFromNote(note, notebook.notes()),
+  room, identity: group?.identity, storageKey: group && storageKey, onAsk: note => askFromNote(note, notebook.notes()),
 });
 const stage = mountStage($('stage'), { getPeer: () => peer, notebook });
 mountPreviews($('previews'), { room, notebook });
@@ -53,7 +59,7 @@ function showActivity(invocations) {
   activity.replaceChildren(...jobs.slice(0,12).map(job => {
     const button = document.createElement('button');
     const note = notes.get(job.noteId);
-    button.textContent = [job.agentId === 'agent-alpha' ? 'Hermes' : 'Codex', job.status,
+    button.textContent = [job.requestedBy, job.agentId === 'agent-alpha' ? 'Hermes' : 'Codex', job.status,
       note?.topicTitle, note?.text?.slice(0,45)].filter(Boolean).join(' · ');
     button.onclick = () => notebook.focus(job.noteId);
     return button;
@@ -77,32 +83,45 @@ function render(){
   $('assign-object').innerHTML=s.objects.map(o=>`<option value="${escape(o.id)}">${escape(o.title)}</option>`).join('');
   if([...$('assign-agent').options].some(o=>o.value===agentVal))$('assign-agent').value=agentVal;
   if([...$('assign-object').options].some(o=>o.value===objectVal))$('assign-object').value=objectVal;
-  $('runs').innerHTML=s.invocations.map(i=>{const a=s.artifacts.find(x=>x.invocationId===i.id);return `<div style="margin-top:12px"><div class="row"><span class="pill">${escape(i.status)}</span><small>${escape(i.agentId)}</small></div><p>${escape(i.objective)}</p>${a?`<div class="result artifact-summary">${escape(a.summary||a.content||JSON.stringify(a))}</div><small>Attributed to ${escape(a.agentId)}</small>${a.diff?`<details><summary>Git diff</summary><pre class="result">${escape(a.diff)}</pre></details>`:''}${a.testReport?`<details><summary>Test report</summary><pre class="result">${escape(a.testReport.stdout||a.testReport.stderr||JSON.stringify(a.testReport))}</pre></details>`:''}`:''}</div>`;}).join('');
+  $('runs').innerHTML=s.invocations.map(i=>{const a=s.artifacts.find(x=>x.invocationId===i.id);return `<div style="margin-top:12px"><div class="row"><span class="pill">${escape(i.status)}</span><small>${escape(i.requestedBy ? i.requestedBy + ' · ' : '')}${escape(i.agentId)}</small></div><p>${escape(i.objective)}</p>${a?`<div class="result artifact-summary">${escape(a.summary||a.content||JSON.stringify(a))}</div><small>Attributed to ${escape(a.agentId)}</small>${a.diff?`<details><summary>Git diff</summary><pre class="result">${escape(a.diff)}</pre></details>`:''}${a.testReport?`<details><summary>Test report</summary><pre class="result">${escape(a.testReport.stdout||a.testReport.stderr||JSON.stringify(a.testReport))}</pre></details>`:''}`:''}</div>`;}).join('');
   if(edit){const target=[...document.querySelectorAll('[data-object]')].find(e=>e.dataset.object===edit.object&&e.dataset.field===edit.field&&e.dataset.view===edit.view);if(target){target.focus();if(target.type!=='select-one'){target.value=edit.value;try{target.setSelectionRange(edit.start,edit.end);}catch{}}}}
 }
 app.addEventListener('change',safe(e=>{const t=e.target;if(t.dataset.object){room.patchObject(t.dataset.object,{[t.dataset.field]:t.value});}}));
 app.addEventListener('click',safe(e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;if(id)room.removeView(id);}));
 $('add-view').onclick=safe(()=>{const o=room.snapshot().objects[0];room.createView({id:crypto.randomUUID(),kind:'object-card',objectId:o.id,title:o.title});});
 $('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});$('objective').value='';});
-function newPeer() {
-  $('outgoing').value = '';
-  peer?.close();
-  const connection = createPeer(room.doc, text => {
-    if (peer !== connection) return;
-    $('peer-status').textContent = $('peer-pill').textContent = text;
-    stage.onStatus(text);
-  }, {
-    onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
-    onPresence: message => { if (peer === connection) stage.onPresence(message); },
-  });
-  peer = connection;
-  return peer;
+if (group) {
+  $('offer').closest('.panel').remove();
+  $('participants').previousElementSibling.hidden = true;
+  $('participants').hidden = true;
+  $('assign').closest('.stack').style.display = 'none';
+  $('runs').parentElement.querySelector('h3').textContent = 'Room assignments';
+  $('bridge-url').readOnly = true;
+  const panel = document.createElement('section');
+  panel.id = 'group-panel';
+  $('stage').before(panel);
+  mountGroupPanel(panel, {group, doc:room.doc, stage, setPeer: next => { peer = next; }});
+} else {
+  function newPeer() {
+    $('outgoing').value = '';
+    peer?.close();
+    const connection = createPeer(room.doc, text => {
+      if (peer !== connection) return;
+      $('peer-status').textContent = $('peer-pill').textContent = text;
+      stage.onStatus(text);
+    }, {
+      onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
+      onPresence: message => { if (peer === connection) stage.onPresence(message); },
+    });
+    peer = connection;
+    return peer;
+  }
+  $('offer').onclick=safe(async()=>{$('outgoing').value=await newPeer().offer();});
+  $('answer').onclick=safe(async()=>{$('outgoing').value=await newPeer().answer($('incoming').value);});
+  $('accept').onclick=safe(async()=>{if(!peer)throw Error('Create an offer first');await peer.accept($('incoming').value);});
+  $('disconnect').onclick=safe(()=>peer?.close());
 }
-$('offer').onclick=safe(async()=>{$('outgoing').value=await newPeer().offer();});
-$('answer').onclick=safe(async()=>{$('outgoing').value=await newPeer().answer($('incoming').value);});
-$('accept').onclick=safe(async()=>{if(!peer)throw Error('Create an offer first');await peer.accept($('incoming').value);});
-$('disconnect').onclick=safe(()=>peer?.close());
-$('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:$('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
+$('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:group ? location.origin : $('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
 $('bridge-stop').onclick=safe(()=>stopBridge?.());
 room.subscribe(render);render();
 
@@ -129,10 +148,8 @@ function trackSave() {
 room.doc.on('update', trackSave);
 trackSave();
 
-fetch('/live/status').then(r => r.json()).then(config => {
-  if (config.enabled) {
-    mountPrivateThread($('private'), notebook);
-    const ambient = mountAmbient($('ambient'), notebook);
-    mountFacilitator(document.querySelector('.center'), { ...config, ambient });
-  }
-}).catch(() => {}); // Standalone static builds have no local gateway.
+if (config.enabled) {
+  mountPrivateThread($('private'), notebook);
+  const ambient = mountAmbient($('ambient'), notebook);
+  mountFacilitator(document.querySelector('.center'), { ...config, ambient });
+}

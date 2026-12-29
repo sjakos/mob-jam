@@ -1,3 +1,4 @@
+import { gatewayHeaders } from './gateway-headers.js';
 // Only an explicitly published excerpt is ever written to Yjs.
 export function mountPrivateThread(container, notebook) {
   container.innerHTML = `<details class="private-chat">
@@ -36,7 +37,7 @@ export function mountPrivateThread(container, notebook) {
     status.textContent = 'Working privately…';
     try {
       const response = await fetch('/private/ask', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        method: 'POST', headers: gatewayHeaders(token),
         body: JSON.stringify({ agent: agent.value, question: (history + turn).slice(-12000) }),
       });
       if (!response.ok) throw new Error();

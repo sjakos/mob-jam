@@ -54,4 +54,4 @@ For each check record **pass / fail / blocked**, elapsed time, what interrupted 
 
 ## Repeatable checks
 
-Run `npm run build`, `npm test` and `TEST_WEBRTC=1 npm run test:browser` for local checks with synthetic capture and fixture workers. Use `npm run test:mob` for authenticated synthetic tasks with real workers and public search. Automated tests use Chromium on one machine. Native picker behavior, different networks, audio conversation and human usefulness require the two-person run. Direct mode supports two peers. A third participant and an optional forwarding server are separate work under mob-39u.11.
+Run `npm run build`, `npm test` and `TEST_WEBRTC=1 npm run test:browser` for local checks with synthetic capture and fixture workers. Use `npm run test:mob` for authenticated synthetic tasks with real workers and public search. Automated tests use Chromium on one machine. Native picker behavior, different networks, audio conversation and human usefulness require the two-person run. Direct mode supports two peers. For larger groups, use the [optional LiveKit setup](livekit-rooms.md).

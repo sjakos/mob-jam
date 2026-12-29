@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { setTimeout as wait } from 'node:timers/promises';
+import { chromium } from 'playwright';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { startHost } from '../../src/host.js';
+import { createGroupInvite } from '../../scripts/group-invite.js';
+import { runWorkers } from '../../scripts/facilitator-workers.js';
+
+const apiSecret = randomBytes(32).toString('hex');
+const apiKey = 'rehearsal', room = 'design', url = 'ws://127.0.0.1:17890';
+const real = process.env.TEST_MOB_WORKERS === '1';
+const invite = identity => createGroupInvite({room,identity,apiKey,apiSecret});
+
+async function launchServer(t) {
+  const server = spawn(process.env.LIVEKIT_SERVER || 'livekit-server', [], {
+    env:{PATH:process.env.PATH, LIVEKIT_KEYS:apiKey + ': ' + apiSecret, LIVEKIT_CONFIG:JSON.stringify({
+      port:17890, bind_addresses:['127.0.0.1'], logging:{level:'warn'},
+      rtc:{node_ip:'127.0.0.1',enable_loopback_candidate:true,tcp_port:17891,udp_port:17892},
+    })}, stdio:['ignore','ignore','inherit'],
+  });
+  let error;
+  server.on('error', e => { error = e; });
+  t.after(async () => {
+    if (server.exitCode !== null || !server.pid) return;
+    const exited = new Promise(resolve => server.once('exit',resolve));
+    server.kill('SIGTERM');
+    const timer = setTimeout(() => server.kill('SIGKILL'), 2500);
+    await exited;
+    clearTimeout(timer);
+  });
+  for (let i=0;i<50;i++) {
+    if (error) throw error;
+    if (server.exitCode !== null) break;
+    try { if ((await fetch('http://127.0.0.1:17890')).ok) return; } catch {}
+    await wait(100);
+  }
+  throw Error('Start with LIVEKIT_SERVER pointing to a LiveKit executable and ports 17890–17892 free');
+}
+
+test('three independent hosts share a stage and use their own scoped workers', {timeout:320000}, async t => {
+  await launchServer(t);
+  const browser = await chromium.launch({
+    executablePath:process.env.CHROMIUM_PATH || await (await import('@sparticuz/chromium')).default.executablePath(),
+    args:['--no-sandbox','--disable-features=WebRtcHideLocalIpsWithMdns'],
+  });
+  t.after(() => browser.close());
+  const identities = ['alpha','bravo','charlie'];
+  const jobs = [], release = Promise.withResolvers(), completed = [];
+  t.after(() => release.resolve());
+  const hosts = await Promise.all(identities.map(async identity => {
+    const host = await startHost({ group:{url,room,identity},live:{
+      async execute(worker, agents, signal) {
+        const client = new Client({name:'group-check',version:'1'});
+        try {
+          const agent = agents[0];
+          await client.connect(new StreamableHTTPClientTransport(new URL(worker.mcpUrl),
+            {requestInit:{headers:{authorization:'Bearer ' + worker.tokens[agent]}}}));
+          const { content } = await client.callTool({name:'agent_context',arguments:{}});
+          const context = JSON.parse(content[0].text);
+          jobs.push({identity,agent,context});
+          await release.promise;
+          if (real) {
+            const results = await runWorkers(worker,agents,signal);
+            completed.push(...results);
+            return results;
+          }
+          await client.callTool({name:'report_assignment',arguments:{invocationId:context.invocations[0].id,
+            status:'completed',artifact:{kind:'review',summary:'Reviewed by ' + identity}}});
+        } finally { await client.close(); }
+      },
+    }});
+    t.after(() => host.close());
+    return host;
+  }));
+  const pages = await Promise.all(hosts.map(async (host,i) => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(12000);
+    p.on('pageerror', e => console.error('Page error',i,e.name,e.message.slice(0,100)));
+    await p.goto(host.url);
+    await p.fill('#bridge-token',host.bridgeToken);
+    await p.click('#bridge-connect');
+    await p.waitForSelector('#bridge-status:text-is("Bridge connected")');
+    await p.evaluate(index => {
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640; canvas.height = 360;
+        const ctx = canvas.getContext('2d');
+        setInterval(() => {
+          ctx.fillStyle = index ? '#00ff00' : '#ff0000'; ctx.fillRect(0,0,640,360);
+          ctx.fillStyle = '#fff'; ctx.fillRect(Date.now() % 500,100,80,30);
+        }, 80);
+        const stream = canvas.captureStream(12);
+        window.capture = stream.getVideoTracks()[0];
+        return stream;
+      };
+    },i);
+    return p;
+  }));
+  const [a,b,c] = pages;
+  async function join(i) {
+    const p = pages[i];
+    await p.fill('[data-join] input',await invite(identities[i]));
+    await p.click('[data-join] button');
+    await p.waitForSelector('#group-panel[data-state=Connected]');
+    assert.equal(await p.inputValue('[data-join] input'),'');
+  }
+  async function add(p,text) {
+    await p.fill('[data-nb-text]',text);
+    await p.click('.nb-compose [type=submit]');
+  }
+  await a.fill('[data-join] input',await invite('other'));
+  await a.click('[data-join] button');
+  await a.waitForSelector('[data-group-error]:has-text("Unable")');
+  await join(0);
+  await join(1);
+  await add(a,'Prevent duplicate invitations.');
+  await b.waitForSelector('.nb-note:has-text("duplicate")');
+  await a.click('[data-share]');
+  await b.click('[data-share]');
+  await join(2);
+  await c.waitForSelector('.nb-note:has-text("duplicate")');
+  await c.waitForFunction(() => document.querySelector('[data-watch]').options.length === 3);
+  async function watch(identity, channel) {
+    await c.selectOption('[data-watch]',identity);
+    await c.waitForFunction(index => {
+      const video = document.querySelector('[data-video]');
+      if (!video.videoWidth || !video.srcObject || video.readyState < 2) return false;
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(video,0,0);
+      return ctx.getImageData(10,10,1,1).data[index] > 200;
+    },channel);
+  }
+  await watch('bravo',1);
+  await watch('alpha',0);
+  // Both viewers can point to the same presentation without replacing each other.
+  if (await b.textContent('[data-badge]') === 'Presenting') await b.click('[data-swap]');
+  await b.waitForFunction(() => document.querySelector('[data-video]').videoWidth > 0);
+  for (const [page,fraction] of [[b,0.25],[c,0.75]]) {
+    const box = await page.locator('[data-screen]').boundingBox();
+    await page.mouse.move(box.x+box.width*fraction, box.y+box.height/2);
+  }
+  await a.waitForFunction(() => document.querySelectorAll('.stage-marker.cursor').length === 2);
+  assert.deepEqual((await a.locator('.stage-marker.cursor').allTextContents()).sort(),['bravo','charlie']);
+  await c.click('[data-pin]');
+  await c.click('[data-screen]');
+  await c.fill('[data-text]','Review the invite action.');
+  await c.click('[data-compose] [type=submit]');
+  await a.getByText('Preview frame',{exact:true}).click();
+  assert.equal(await b.getByText('Preview frame',{exact:true}).count(),0);
+  await a.getByText('Approve attachment',{exact:true}).click();
+  await c.waitForSelector('[data-nb-evidence]');
+  await c.selectOption('[data-watch]','');
+  await c.waitForFunction(() => !document.querySelector('[data-video]').srcObject);
+  const decisions = [
+    'Show a recipient preview before sending invites.',
+    'Retry only failed invites and preserve successful ones.',
+    'Explain expired invitation links and offer a resend action.',
+  ];
+  await Promise.all(pages.map((p,i) => add(p,'Design note by ' + identities[i] + '. ' + decisions[i])));
+  const until = async (fn, timeout=12000) => {
+    const end = Date.now()+timeout;
+    while (!fn()) { if (Date.now() > end) throw Error('Timed out waiting for ' + fn); await wait(100); }
+  };
+  await until(() => hosts.every(h => h.room.doc.getMap('notebookNotes').size === 5));
+  await Promise.all(pages.map(async (p,i) => {
+    await p.locator('.nb-note').filter({hasText:'Design note by ' + identities[i]}).locator('[data-nb-ask]').click();
+    await p.check('#ask-note [value=' + (i===1?'agent-beta':'agent-alpha') + ']');
+    await p.click('#ask-note [type=submit]');
+    await p.waitForSelector('#ask-note',{state:'detached'});
+  }));
+  await until(() => jobs.length === 3);
+  for (const [i,name] of identities.entries()) {
+    const {agent,context} = jobs.find(j => j.identity === name);
+    assert.equal(agent,i===1?'agent-beta':'agent-alpha');
+    assert.equal(context.invocations.length,1);
+    assert.equal(context.invocations[0].requestedBy,name);
+    assert.equal(context.objects.length,1);
+    assert.ok(context.objects[0].description.includes('Design note by ' + name));
+    assert.doesNotMatch(JSON.stringify(context),/duplicate invitations/);
+  }
+  release.resolve();
+  await until(() => {
+    const snapshots = hosts.map(h => h.room.snapshot());
+    const failed = snapshots.flatMap(s => s.invocations).find(i => i.status === 'failed');
+    if (failed) throw Error('Worker failed for ' + failed.requestedBy + ' / ' + failed.agentId);
+    return snapshots.every(s => s.artifacts.length === 3);
+  },real ? 130000 : 12000);
+  if (real) {
+    await until(() => completed.length === 3,30000);
+    assert.ok(completed.every(r => r.ok));
+  }
+  for (const p of pages) {
+    await p.waitForFunction(() => [...document.querySelectorAll('.nb-result span')].filter(el => el.textContent === 'completed').length === 3);
+  }
+  await c.click('.private-chat summary');
+  await c.selectOption('.private-chat [name=agent]','agent-beta');
+  await c.fill('.private-chat [name=question]', 'Private example zinnia. What is one accessibility test for an invite button?');
+  await c.getByRole('button',{name:'Ask privately'}).click();
+  await c.waitForFunction(() => /Reply ready|Request failed/.test(document.querySelector('.private-chat [role=status]').textContent),
+    undefined, {timeout:real ? 125000 : 12000});
+  assert.ok(await c.locator('.private-chat [data-publish]').isVisible());
+  assert.equal(jobs.length,4);
+  assert.equal(jobs[3].identity,'charlie');
+  assert.match(jobs[3].context.objects[0].description,/zinnia/);
+  assert.equal(await b.locator('.private-log').textContent(),'');
+  await a.click('[data-leave]');
+  assert.equal(await a.evaluate(() => window.capture.readyState),'ended');
+  await c.waitForFunction(() => document.querySelector('[data-size]').textContent === '2 in room');
+  await watch('bravo',1);
+  await add(b,'Later finding');
+  await c.waitForSelector('.nb-note:has-text("Later finding")');
+  await join(0);
+  await a.waitForSelector('.nb-note:has-text("Later finding")');
+  for (const host of hosts) {
+    const data = JSON.stringify(host.room.doc.toJSON());
+    for (const local of hosts) assert.ok(!data.includes(local.bridgeToken));
+    assert.ok(!data.includes(apiSecret));
+    assert.ok(!data.includes('zinnia'));
+    assert.equal(host.room.snapshot().invocations.length,3);
+  }
+});

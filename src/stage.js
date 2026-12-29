@@ -9,13 +9,13 @@ export function mountStage(container, { getPeer, notebook }) {
       <div class="stage-heading"><div><span class="stage-eyebrow">Live collaboration</span><h2>Shared stage</h2></div><span class="stage-badge" data-badge>Idle</span></div>
       <div class="stage-screen" data-screen>
         <video data-video autoplay playsinline muted></video><canvas data-frozen hidden></canvas>
-        <div class="stage-empty" data-empty><strong>No screen shared</strong><span>Share a browser tab or window with your peer.</span></div>
+        <div class="stage-empty" data-empty><strong>No screen shared</strong><span>Share a browser tab or window with the room.</span></div>
         <div class="stage-overlay" data-overlay></div>
       </div>
       <button type="button" class="stage-secondary" data-swap hidden><span class="stage-thumbnail"><video data-secondary-video autoplay playsinline muted></video><span class="stage-thumb-pointer" data-thumb-pointer hidden></span></span><span data-secondary-label>Swap view</span></button>
       <div class="stage-actions"><button data-share>Share screen</button><button data-stop hidden>Stop sharing</button><button data-freeze disabled>Freeze view</button><button data-pin disabled>Place pin</button></div>
       <div class="stage-tools" data-tools hidden><button type="button" data-draw>Draw</button><button type="button" data-arrow>Arrow</button><button type="button" data-react>👍 React</button></div>
-      <p class="stage-hint" data-hint role="status">Sharing sends your selected screen to the connected peer. Your browser asks for capture permission.</p>
+      <p class="stage-hint" data-hint role="status">Sharing sends your selected screen to everyone in this room. Your browser asks for capture permission.</p>
       <form class="stage-compose" data-compose hidden><label>Pin note <input data-text maxlength="1000" required placeholder="Describe this location"></label><button type="submit">Add pin</button><button type="button" data-cancel>Cancel</button></form>
       <div class="stage-review" data-review></div>
     </section>`;
@@ -24,7 +24,8 @@ export function mountStage(container, { getPeer, notebook }) {
   let local = null, remote = null, remoteInfo = null, ownId = null, frozenView = false, primary = null;
   const secondary = $('secondary-video');
   let tool = null;
-  let connected = false, pinMode = false, draft = null, pointer = null, lastSent = 0, preview = null;
+  const pointers = new Map();
+  let connected = false, pinMode = false, draft = null, lastSent = 0, preview = null;
   const tell = message => { $('hint').textContent = message; };
   const send = message => {
     try { getPeer()?.sendPresence({ ...message, author: notebook.author() }); } catch { /* peer unavailable */ }
@@ -40,12 +41,12 @@ export function mountStage(container, { getPeer, notebook }) {
     if (video.srcObject !== stream) { video.srcObject = stream; if (stream) video.play().catch(() => {}); }
     if (secondary.srcObject !== other) { secondary.srcObject = other; if (other) secondary.play().catch(() => {}); }
     $('swap').hidden = !(local && remote);
-    $('secondary-label').textContent = primary === 'local' ? 'Swap to peer screen' : 'Swap to your screen';
+    $('secondary-label').textContent = primary === 'local' ? 'Swap to shared screen' : 'Swap to your screen';
     gestures.setStage(activeId() || null);
     thumbnailGestures.setStage((primary === 'local' ? remoteInfo?.stageId : ownId) || null);
   }
   function resetView() {
-    frozenView = false; pinMode = false; draft = null; pointer = null;
+    frozenView = false; pinMode = false; draft = null; pointers.clear();
     setTool(null);
     updateVideos();
   }
@@ -93,7 +94,7 @@ export function mountStage(container, { getPeer, notebook }) {
   $('share').onclick = async () => {
     try {
       const peer = getPeer();
-      if (!connected || !peer) throw Error('Connect to a trusted peer first.');
+      if (!connected || !peer) throw Error('Connect to the room first.');
       if (!navigator.mediaDevices?.getDisplayMedia) throw Error('Screen capture is unavailable in this browser.');
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       if (!connected || getPeer() !== peer) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -102,7 +103,7 @@ export function mountStage(container, { getPeer, notebook }) {
       updateVideos();
       const track = stream.getVideoTracks()[0];
       track.addEventListener('ended', () => { if (local === stream) stopShare(); }, { once: true });
-      await peer.setVideo(track);
+      await peer.setVideo(track, ownId);
       if (local !== stream || !connected || getPeer() !== peer) return;
       send({ type: 'stage-share', stageId: ownId });
       refresh(); tell('Your screen is shared. Frame attachments require your approval.');
@@ -181,8 +182,12 @@ export function mountStage(container, { getPeer, notebook }) {
     overlay.replaceChildren();
     const thumbPointer = $('thumb-pointer');
     const otherId = primary === 'local' ? remoteInfo?.stageId : ownId;
+    for (const [author, cursor] of pointers) {
+      if (Date.now() - cursor.time >= 1800) pointers.delete(author);
+    }
+    const pointer = [...pointers.values()].findLast(cursor => cursor.stageId === otherId);
     thumbPointer.hidden = true;
-    if (pointer && pointer.stageId === otherId && Date.now() - pointer.time < 1800 &&
+    if (pointer &&
         Number.isFinite(pointer.x) && Number.isFinite(pointer.y) && pointer.x >= 0 && pointer.x <= 1 && pointer.y >= 0 && pointer.y <= 1) {
       const rect = secondary.getBoundingClientRect(), width = secondary.videoWidth, height = secondary.videoHeight;
       if (width && height && rect.width && rect.height) {
@@ -211,7 +216,9 @@ export function mountStage(container, { getPeer, notebook }) {
     }
     notebook.notes().filter(n => n.pin?.stageId === activeId()).forEach((n, i) => marker(n.pin.x, n.pin.y, String(i + 1), 'pin'));
     if (draft && draft.stageId === activeId()) marker(draft.x, draft.y, '+', 'pin');
-    if (pointer && pointer.stageId === activeId() && Date.now() - pointer.time < 1800) marker(pointer.x, pointer.y, pointer.author || 'Peer', 'cursor');
+    for (const cursor of pointers.values()) {
+      if (cursor.stageId === activeId()) marker(cursor.x, cursor.y, cursor.author || 'Peer', 'cursor');
+    }
   }
   function captureFrame() {
     const localVideo = primary === 'local' ? video : secondary;
@@ -236,7 +243,7 @@ export function mountStage(container, { getPeer, notebook }) {
     const candidates = notebook.notes().filter(n => n.pin?.stageId === ownId && !n.image);
     if (!candidates.length) return;
     const title = document.createElement('strong'); title.textContent = 'Frame attachments'; review.append(title);
-    const detail = document.createElement('p'); detail.textContent = 'Preview a current frame before approving it. Approved images are saved to both peers’ notebooks and may be sent to their Hermes or Codex providers.'; review.append(detail);
+    const detail = document.createElement('p'); detail.textContent = 'Preview a current frame before approving it. Approved images are saved to the shared notebook and may be sent to their Hermes or Codex providers.'; review.append(detail);
     for (const note of candidates) {
       const row = document.createElement('div'); row.className = 'stage-review-row';
       const label = document.createElement('span'); label.textContent = note.text;
@@ -267,7 +274,8 @@ export function mountStage(container, { getPeer, notebook }) {
   notebook.subscribe(() => { renderMarkers(); renderReview(); });
   refresh();
   return {
-    onVideo(stream) {
+    onVideo(stream, stageId) {
+      if (stream && stageId) remoteInfo = { stageId };
       const changed = remote !== (stream || null);
       remote = stream || null;
       if (!remote) remoteInfo = null;
@@ -282,12 +290,19 @@ export function mountStage(container, { getPeer, notebook }) {
         remoteInfo = { stageId: message.stageId };
         updateVideos(); refresh();
       } else if (message.type === 'stage-stop') {
-        remoteInfo = null; pointer = null;
+        remoteInfo = null; pointers.clear();
         if (primary === 'remote') { primary = null; resetView(); }
         refresh();
       } else if (message.type === 'stage-pointer' && (message.stageId === activeId() || message.stageId === ownId || message.stageId === remoteInfo?.stageId)) {
-        pointer = { ...message, time: Date.now() }; renderMarkers();
-      } else if (message.type === 'stage-pointer-out' && pointer?.stageId === message.stageId) { pointer = null; renderMarkers(); }
+        const author = typeof message.author === 'string' ? message.author : 'Peer';
+        pointers.delete(author);
+        if (pointers.size >= 64) pointers.delete(pointers.keys().next().value);
+        pointers.set(author, { ...message, author, time: Date.now() });
+        renderMarkers();
+      } else if (message.type === 'stage-pointer-out' && pointers.get(message.author)?.stageId === message.stageId) {
+        pointers.delete(message.author);
+        renderMarkers();
+      }
     },
     onStatus(status) {
       connected = status === 'Connected';

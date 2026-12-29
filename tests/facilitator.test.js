@@ -80,3 +80,25 @@ test('note dispatch rejects stale evidence and mixed public/private requests bef
   assert.throws(() => gateway.ask({...request, mode: 'research', noteIds: [], image: 'data:image/jpeg;base64,/9j/AAAA'}), /Public query only/);
   assert.equal(room.snapshot().invocations.length, 0);
 });
+
+test('scoped workers must submit a review summary and can retry rejected reports', async t => {
+  const room = seedRoom(createRoom());
+  const done = Promise.withResolvers();
+  const runner = facilitator(room, async ({room:scoped}) => {
+    try {
+      const agent = 'agent-alpha';
+      const invocationId = scoped.listAssignments(agent)[0].id;
+      const complete = artifact => scoped.report(agent,{invocationId,status:'completed',artifact});
+      for (const invalid of [undefined,{}, {kind:'review',summary:' '},{kind:'other',summary:'Ok'}]) {
+        assert.throws(() => complete(invalid), /review summary/);
+      }
+      assert.equal(room.snapshot().artifacts.length,0);
+      complete({kind:'review',summary:'Check retry behavior.'});
+      done.resolve();
+    } catch (error) { done.reject(error); }
+  });
+  t.after(() => runner.close());
+  runner.approve({...proposal(),agents:['agent-alpha']});
+  await done.promise;
+  assert.equal(room.snapshot().invocations[0].status,'completed');
+});

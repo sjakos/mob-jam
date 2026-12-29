@@ -1,3 +1,4 @@
+import { gatewayHeaders } from './gateway-headers.js';
 // Browser media transport for a server-owned GPT-Live session.
 export async function connectLive({ token, muted = true, onEvent = () => {}, onEnd = () => {}, signal }) {
   const pc = new RTCPeerConnection();
@@ -130,7 +131,7 @@ export async function connectLive({ token, muted = true, onEvent = () => {}, onE
     check();
     const response = await fetch('/live', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/sdp' },
+      headers: gatewayHeaders(token, 'application/sdp'),
       body: pc.localDescription.sdp,
       signal: controller.signal,
     });

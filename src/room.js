@@ -69,7 +69,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    publishProposal({ id, kind, text, focusId, agents, noteId, objective }) {
+    publishProposal({ id, kind, text, focusId, agents, noteId, objective, requestedBy }) {
       if (!maps.objects.has(focusId)) throw new Error('Missing focus');
       const objectId = 'proposal-' + id;
       if (maps.objects.has(objectId) || maps.views.has('card-' + id) || maps.relations.has('link-' + id))
@@ -80,7 +80,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
         if (agent?.role !== 'agent' || agent.revoked || !maps.participants.has(agent.sponsorId)
             || maps.invocations.has(taskId)) throw new Error('Worker unavailable');
         return { id: taskId, agentId, sponsorId: agent.sponsorId, objectIds: [objectId],
-          ...(noteId ? { noteId } : {}), objective: objective || 'Review this ' + kind + ' and recommend a change and an acceptance test.' };
+          ...(requestedBy ? { requestedBy } : {}), ...(noteId ? { noteId } : {}), objective: objective || 'Review this ' + kind + ' and recommend a change and an acceptance test.' };
       });
       return doc.transact(() => {
         putRecord(maps.objects, { id: objectId, type: kind, title: text.split('\n')[0].slice(0, 80),
@@ -148,7 +148,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
     removeView(id) {
       return maps.views.delete(id);
     },
-    assign({ id, sponsorId, agentId, objectIds, objective, noteId }) {
+    assign({ id, sponsorId, agentId, objectIds, objective, noteId, requestedBy }) {
       assertString(sponsorId, 'sponsorId');
       assertString(agentId, 'agentId');
       assertString(objective, 'objective');
@@ -165,6 +165,7 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
         objectIds: [...new Set(objectIds)],
         objective,
         ...(noteId ? { noteId } : {}),
+        ...(requestedBy ? { requestedBy } : {}),
         status: 'assigned',
         createdAt: Date.now(),
       };

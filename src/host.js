@@ -16,11 +16,26 @@ function equal(a,b) { const x=Buffer.from(a||''), y=Buffer.from(b); return x.len
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json'};
 const respond = (res,code,data) => {res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
 
-export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
+// One local gateway serves one participant and one room for its entire lifetime.
+export function groupConfig({ url, room, identity }) {
+  const valid = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+  if (!valid(room) || !valid(identity)) throw Error('Provide a room and identity using 1–64 letters, numbers, underscores or hyphens');
+  let endpoint;
+  try { endpoint = new URL(url); } catch { throw Error('Invalid LiveKit endpoint'); }
+  const local = ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname);
+  if (!(endpoint.protocol === 'wss:' || (local && endpoint.protocol === 'ws:')) ||
+      endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.pathname !== '/')
+    throw Error('Use a bare wss:// LiveKit endpoint or ws:// on loopback');
+  return {url:endpoint.origin,room,identity};
+}
+
+export async function startHost({ live=false, group=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
+  if (group) group = groupConfig(group);
   const room = seedRoom(createRoom());
-  const fixture = await createFixtureRepo();
-  const mcp = await startMcpServer(room,{port:mcpPort,tokens});
-  const assistant = live && facilitator(room, live.execute, live.research);
+  const scope = group ? JSON.stringify([group.url, group.room, group.identity]) : undefined;
+  const fixture = group ? null : await createFixtureRepo();
+  const mcp = !group && await startMcpServer(room,{port:mcpPort,tokens});
+  const assistant = live && facilitator(room, live.execute, live.research, group?.identity);
   const uploads = new Map();
   const syncEpoch = secret();
   let syncRevision = 0;
@@ -29,11 +44,12 @@ export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=sec
     if(!allowedHost(req.headers.host) || !allowedOrigin(req.headers.origin,req.headers.host)) return respond(res,403,{error:'Host/origin refused'});
     try {
       if (req.url === '/live/status' && req.method === 'GET') {
-        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey });
+        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(group ? {group} : {}) });
       }
       if (req.method === 'POST' && ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url)) {
         const token = /^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
         if (!equal(token,bridgeToken)) return respond(res,401,{error:'Invalid bridge token'});
+        if (req.headers['x-mob-room'] !== scope) return respond(res,403,{error:'Room changed. Reload the app.'});
         const buffers=[];let size=0;
         for await(const chunk of req) {size+=chunk.length;if(size>2_000_000){respond(res,413,{error:'Update too large'});return;}buffers.push(chunk);}
         if (req.url !== '/sync') {
@@ -108,12 +124,15 @@ export async function startHost({ live=false, port=0, mcpPort=0, bridgeToken=sec
   });
   await new Promise((ok,fail)=>{server.once('error',fail); server.listen(port,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port;
-  return {room,url,mcpUrl:mcp.url,bridgeToken,tokens,fixtureRepo:fixture.path,async close(){server.closeAllConnections();await Promise.all([assistant && assistant.close(),new Promise(ok=>server.close(ok)),mcp.close()]);room.doc.destroy();await fixture.cleanup();}};
+  return {room,url,mcpUrl:mcp?.url,bridgeToken,tokens,fixtureRepo:fixture?.path,async close(){server.closeAllConnections();await Promise.all([assistant && assistant.close(),new Promise(ok=>server.close(ok)),mcp && mcp.close()]);room.doc.destroy();await fixture?.cleanup();}};
 }
 
 if(process.argv[1] && resolve(process.argv[1])===new URL(import.meta.url).pathname){
   const live = process.argv.includes('--facilitator') && { apiKey: process.env.OPENAI_API_KEY };
-  const host=await startHost({live,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
+  const index = process.argv.indexOf('--group');
+  const [url, room, identity] = process.argv.slice(index+1);
+  const group = index === -1 ? null : {url, room, identity};
+  const host=await startHost({live,group,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
   console.log(JSON.stringify({url:host.url,mcpUrl:host.mcpUrl,bridgeToken:host.bridgeToken,agentTokens:live ? undefined : host.tokens,fixtureRepo:host.fixtureRepo},null,2));
   const stop=async()=>{await host.close();process.exit(0);};process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }

@@ -16,12 +16,17 @@
     "test:lifecycle": "node scripts/lifecycle.js",
     "rehearse": "node scripts/rehearse.js",
     "test:rehearsal": "node scripts/check-rehearsal.js",
+    "group": "node --env-file-if-exists=.env src/host.js --facilitator --group",
+    "group:invite": "node scripts/group-invite.js",
+    "test:group": "node --test tests/group/livekit.test.js",
     "facilitate": "node --env-file-if-exists=.env src/host.js --facilitator",
     "test:facilitator": "TEST_LIVE_WORKERS=1 node --test tests/browser/facilitator.test.js",
     "test:mob": "TEST_MOB_WORKERS=1 node --test tests/browser/parallel.test.js tests/browser/private.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
+    "livekit-client": "2.26.3",
+    "livekit-server-sdk": "2.21.0",
     "y-indexeddb": "9.0.12",
     "yjs": "13.6.33",
     "zod": "^4.0.0"

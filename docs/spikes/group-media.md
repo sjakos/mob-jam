@@ -51,4 +51,4 @@ npm ci --prefix scripts/group-media --ignore-scripts
 LIVEKIT_SERVER=/absolute/path/to/livekit-server npm test --prefix scripts/group-media
 ```
 
-The isolated package pins both SDKs. No LiveKit dependency or hosted service is required to start Mob. Each output line gives the per-seat upload, download, active outgoing and incoming streams, and encoded frame totals. Compare stream counts and repeat the run to see bitrate variation.
+The isolated package pins both SDKs. The main app now also bundles a lazy-loaded LiveKit client for [optional group rooms](../livekit-rooms.md). Direct mode needs no hosted service. Each output line gives the per-seat upload, download, active outgoing and incoming streams, and encoded frame totals. Compare stream counts and repeat the run to see bitrate variation.

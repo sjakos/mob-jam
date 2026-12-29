@@ -17,16 +17,17 @@ function safeSource(value) {
 }
 const validImage = image => typeof image === 'string' && image.length <= 90000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
 
-export function mountNotebook(container, { room, onAsk = () => {} }) {
+export function mountNotebook(container, { room, identity, storageKey, onAsk = () => {} }) {
   const topicsMap = room.doc.getMap('notebookTopics');
   const notesMap = room.doc.getMap('notebookNotes');
   let topic = 'overview', showAll = false, replyTo = null, selected = null;
   const drafts = new Map(), chosenFindings = new Map();
   let branchSource = null;
-  let alias = 'Guest';
+  const markerKey = storageKey ? storageKey + ':caught-up' : 'mob-notebook-caught-up';
+  let alias = identity || 'Guest';
   let caughtUpAt = 0;
-  try { caughtUpAt = Number(localStorage.getItem('mob-notebook-caught-up')) || 0; } catch {}
-  try { alias = localStorage.getItem('mob-notebook-alias') || alias; } catch {}
+  try { caughtUpAt = Number(localStorage.getItem(markerKey)) || 0; } catch {}
+  if (!identity) try { alias = localStorage.getItem('mob-notebook-alias') || alias; } catch {}
   const listeners = new Set(), topicListeners = new Set();
   const topics = () => [...defaults, ...[...topicsMap.values()].filter(t => !defaults.some(d => d.id === t.id)).sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))];
   const notes = () => [...notesMap.values()].sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(n => ({ ...n }));
@@ -59,6 +60,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
   const compose = find('.nb-compose');
   const newTopic = find('.nb-new-topic');
   authorInput.value = alias;
+  authorInput.readOnly = !!identity;
   function updateReply() {
     const box = find('.nb-reply');
     box.hidden = !replyTo;
@@ -92,7 +94,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
         const artifact = snapshot.artifacts.find(a => a.invocationId === i.id);
         const agent = agentNames[i.agentId] || snapshot.participants.find(p => p.id === i.agentId)?.name || i.agentId;
         const sources = Array.isArray(artifact?.sources) ? artifact.sources.map(safeSource).filter(Boolean) : [];
-        return `<div class="nb-result"><strong>${escape(agent || 'Agent')}</strong> <span>${escape(i.status)}</span>${i.objective ? `<p>${escape(i.objective)}</p>` : ''}${artifact ? `<p>${escape(artifact.summary || artifact.content || JSON.stringify(artifact))}</p>` : ''}${sources.length ? `<ul>${sources.map(url => `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url)}</a></li>`).join('')}</ul>` : ''}</div>`;
+        return `<div class="nb-result"><strong>${i.requestedBy ? escape(i.requestedBy) + ' · ' : ''}${escape(agent || 'Agent')}</strong> <span>${escape(i.status)}</span>${i.objective ? `<p>${escape(i.objective)}</p>` : ''}${artifact ? `<p>${escape(artifact.summary || artifact.content || JSON.stringify(artifact))}</p>` : ''}${sources.length ? `<ul>${sources.map(url => `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url)}</a></li>`).join('')}</ul>` : ''}</div>`;
       }).join('');
       const pin = n.pin;
       const image = pin && validImage(n.image) ? `<button class="nb-evidence" type="button" data-nb-evidence="${escape(n.id)}" aria-label="Open pinned evidence"><img alt="Pinned stage evidence" src="${escape(n.image)}"><i style="left:${Math.max(0,Math.min(1,Number(pin.x)||0))*100}%;top:${Math.max(0,Math.min(1,Number(pin.y)||0))*100}%"></i></button>` : '';
@@ -190,7 +192,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
       if (!note || !['completed','failed','revoked'].includes(run.status)) continue;
       const artifact = snapshot.artifacts.find(a => a.invocationId === run.id);
       const agent = agentNames[run.agentId] || snapshot.participants.find(p => p.id === run.agentId)?.name || run.agentId;
-      events.push({ kind: 'Result', note, at: run.completedAt || run.createdAt || note.createdAt, text: `${agent} · ${run.status}${artifact?.summary ? ' · ' + artifact.summary : ''}` });
+      events.push({ kind: 'Result', note, at: run.completedAt || run.createdAt || note.createdAt, text: `${run.requestedBy ? run.requestedBy + ' · ' : ''}${agent} · ${run.status}${artifact?.summary ? ' · ' + artifact.summary : ''}` });
     }
     const visible = events.filter(e => Number.isFinite(e.at) && e.at > cutoff).sort((a,b) => b.at - a.at || a.kind.localeCompare(b.kind));
     find('.nb-timeline-status').textContent = caughtUpAt ? 'Last marked caught up ' + new Date(caughtUpAt).toLocaleString() : 'No catch-up marker yet. Mark caught up to start tracking new activity.';
@@ -225,6 +227,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
   }
   topicInput.addEventListener('change', () => switchTopic(topicInput.value));
   authorInput.addEventListener('input', () => {
+    if (identity) return;
     alias = authorInput.value.trim() || 'Guest';
     try { localStorage.setItem('mob-notebook-alias', alias); } catch {}
   });
@@ -270,7 +273,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
     if ('nbCloseTimeline' in d) find('.nb-timeline').close();
     if ('nbCaughtUp' in d) {
       caughtUpAt = Date.now();
-      try { localStorage.setItem('mob-notebook-caught-up', String(caughtUpAt)); } catch {}
+      try { localStorage.setItem(markerKey, String(caughtUpAt)); } catch {}
       find('[data-nb-range]').value = 'since';
       renderTimeline();
     }
