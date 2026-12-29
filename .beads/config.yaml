@@ -9,7 +9,6 @@
 issue-prefix: "mob"
 sync:
     remote: "git+https://github.com/sjakos/mob-jam.git"
-
 # Enable JSON output by default
 # json: false
 
