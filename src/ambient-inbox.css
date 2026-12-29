@@ -1,0 +1,80 @@
+.ambient-inbox {
+  --ai-ink: #26364a;
+  --ai-muted: #5e7083;
+  --ai-line: #d7e1e9;
+  --ai-accent: #245d69;
+  border: 1px solid var(--ai-line);
+  border-radius: 12px;
+  background: #f7fbfb;
+  color: var(--ai-ink);
+  font: 14px/1.45 system-ui, sans-serif;
+  min-width: 0;
+}
+.ambient-inbox * { box-sizing: border-box; }
+.ambient-inbox [hidden] { display: none !important; }
+.ambient-inbox > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+}
+.ambient-inbox > summary::-webkit-details-marker { display: none; }
+.ambient-inbox > summary::after { content: '⌄'; color: var(--ai-muted); }
+.ambient-inbox[open] > summary::after { content: '⌃'; }
+.ambient-heading { display: flex; align-items: center; gap: 9px; flex: 1; }
+.ambient-heading small { display: block; color: var(--ai-muted); font-size: 11px; font-weight: 500; }
+.ambient-mark { background: #dceeee; color: var(--ai-accent); border-radius: 9px; padding: 5px 9px; }
+.ambient-count { background: #dceeee; color: var(--ai-accent); border-radius: 20px; padding: 2px 9px; font-size: 12px; }
+.ambient-body { display: grid; gap: 12px; padding: 0 13px 13px; }
+.ambient-inbox p { margin: 0; }
+.ambient-help, .ambient-empty, .ambient-destination, .ambient-inbox small { color: var(--ai-muted); font-size: 12px; }
+.ambient-list { display: grid; gap: 9px; }
+.ambient-card {
+  border: 1px solid var(--ai-line);
+  border-radius: 10px;
+  background: white;
+  padding: 11px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.ambient-card-head, .ambient-actions, .ambient-match { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ambient-card-head { justify-content: space-between; }
+.ambient-card-head strong { color: var(--ai-accent); }
+.ambient-inbox label { display: grid; gap: 4px; color: var(--ai-muted); font-size: 12px; font-weight: 600; }
+.ambient-inbox textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--ai-line);
+  border-radius: 7px;
+  padding: 8px;
+  font: 14px/1.45 system-ui, sans-serif;
+  color: var(--ai-ink);
+  background: white;
+}
+.ambient-inbox button {
+  font: 600 12px/1.4 system-ui, sans-serif;
+  border: 1px solid var(--ai-line);
+  border-radius: 7px;
+  background: white;
+  color: var(--ai-accent);
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.ambient-inbox button:hover { background: #e8f3f3; }
+.ambient-inbox button:disabled { opacity: .55; cursor: default; }
+.ambient-inbox :focus-visible { outline: 2px solid #38808d; outline-offset: 2px; }
+.ambient-inbox .ambient-approve { background: var(--ai-accent); color: white; border-color: var(--ai-accent); }
+.ambient-inbox .ambient-approve:hover { background: #194c57; }
+.ambient-related, .ambient-manual { display: grid; gap: 7px; }
+.ambient-related:empty { display: none; }
+.ambient-match { border-top: 1px solid var(--ai-line); padding-top: 6px; }
+.ambient-match label { display: flex; align-items: start; flex: 1 1 150px; overflow-wrap: anywhere; }
+.ambient-match input { accent-color: var(--ai-accent); }
+.ambient-related > button, .ambient-manual > button, .ambient-clear { justify-self: start; }
+.ambient-manual { border-top: 1px solid var(--ai-line); padding-top: 10px; }

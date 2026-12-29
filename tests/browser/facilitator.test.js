@@ -87,9 +87,24 @@ test('Live WebRTC drafts stay private until corrected and approved', { timeout: 
       assert.deepEqual(host.room.snapshot().artifacts.map(a => a.agentId).sort(), ['agent-alpha','agent-beta']);
     }
     await start();
+    assert.ok(await page.isChecked('#live-quiet'));
+    await page.focus('[data-nb-text]');
+    await page.evaluate(() => {
+      for (const [type, delta] of [
+        ['output', 'Research unrelated details.'],
+        ['input', 'Please docu'], ['input', 'ment the invitation retries.'],
+      ]) window.dc.send(JSON.stringify({type:'session.' + type + '_transcript.delta', delta}));
+    });
+    await page.waitForSelector('[data-ambient-count]:text-is("1")');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('[data-nb-text]')));
+    assert.equal(await page.locator('[data-ambient-inbox]').getAttribute('open'), null);
+    assert.equal(host.room.doc.getMap('notebookNotes').size, 0);
+    await page.click('#live-pause');
+    assert.equal(await page.locator('[data-ambient-cue]').count(), 1);
     await page.click('#new-draft');
     await page.click('#live-stop');
     assert.equal(await draft.count(), 0);
+    assert.equal(await page.locator('[data-ambient-cue]').count(), 0);
     assert.ok(await page.evaluate(() => captured.length === 4 && captured.every(track => track.readyState === 'ended')));
   } finally {
     await browser.close();

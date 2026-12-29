@@ -42,6 +42,10 @@ The snapshot includes project memories. Keep secrets, private transcripts, repos
 
 Follow the [two-engineer stage rehearsal](docs/multiplexed-room.md) to share two windows, pin feedback, branch the discussion and send selected evidence to your own Hermes and Codex workers. Direct screen sharing and local worker dispatch work without a GPT-Live key.
 
+## Ambient facilitation
+
+Open the **Suggestion inbox** below the stage in `npm run facilitate`. Try “Document the invitation retry policy” or “What if we tried a second confirmation?” The inbox works with typed cues and optional live human captions. [Review the privacy and assignment flow](docs/facilitator.md#ambient-suggestions).
+
 ## Facilitate a walkthrough
 
 Run `npm run build` and `npm run facilitate` for the [opt-in GPT-Live facilitator](docs/facilitator.md). Review private drafts before publishing or requesting Hermes and Codex reviews. Set `OPENAI_API_KEY` on the host to send microphone and screen context to GPT-Live. Manual drafts work without it.
@@ -107,3 +111,7 @@ Run `npm run test:lifecycle` on WSL or Linux with the same logins. This opt-in c
 3. The other worker receives a temporary MCP error on its first `agent_context` call. It must retry and submit the only completed review. The second round reverses the roles.
 
 This verifies the local test supervisor. The browser host does not launch background workers. Revocation affects every active assignment for that agent, and stopping the local process does not establish whether a provider stopped billing an in-flight request.
+
+## License
+
+Mob is available under the [MIT License](LICENSE). The bundled Matt Pocock skills retain [their own MIT notice](.agents/LICENSE-mattpocock-skills.txt).

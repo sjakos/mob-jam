@@ -287,5 +287,5 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
   });
   room.subscribe(() => { render(); if (find('.nb-timeline').open) renderTimeline(); for (const listener of [...listeners]) listener(); });
   render();
-  return { author, add, notes, attach, focus, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { currentTopic: () => topics().find(t => t.id === topic), author, add, notes, attach, focus, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 }

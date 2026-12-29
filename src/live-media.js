@@ -1,7 +1,8 @@
 // Browser media transport for a server-owned GPT-Live session.
-export async function connectLive({ token, onEvent = () => {}, onEnd = () => {}, signal }) {
+export async function connectLive({ token, muted = true, onEvent = () => {}, onEnd = () => {}, signal }) {
   const pc = new RTCPeerConnection();
   const audio = new Audio();
+  audio.muted = muted;
   audio.autoplay = true;
   const tracks = new Set();
   const controller = new AbortController();
@@ -140,6 +141,7 @@ export async function connectLive({ token, onEvent = () => {}, onEnd = () => {},
     await pc.setRemoteDescription({ type: 'answer', sdp });
     check();
     return {
+      setMuted(value) { audio.muted = value; },
       send(event) {
         if (closed || channel.readyState !== 'open') throw new Error('Live event channel is not open');
         channel.send(JSON.stringify(event));

@@ -3,6 +3,7 @@ import { mountPrivateThread } from './private-thread.js';
 import { mountNotebook } from './notebook.js';
 import { mountStage } from './stage.js';
 import { askFromNote } from './ask-from-note.js';
+import { mountAmbient } from './ambient.js';
 import { mountFacilitator } from './live-panel.js';
 import './style.css';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -24,7 +25,7 @@ const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){e
 app.innerHTML=`
 <header><div class="brand"><span class="logo">M</span><div><h1>Mob</h1><small>Shared engineering room</small></div></div><div class="row"><nav class="row"><a href="#floor">Stage</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
 <section id="floor">
-  <div class="broadcast"><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="private"></div><div id="previews"></div></div>
+  <div class="broadcast"><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
   <section id="notebook"></section>
 </section>
 <div class="layout" id="workspace">
@@ -131,6 +132,7 @@ trackSave();
 fetch('/live/status').then(r => r.json()).then(config => {
   if (config.enabled) {
     mountPrivateThread($('private'), notebook);
-    mountFacilitator(document.querySelector('.center'), config);
+    const ambient = mountAmbient($('ambient'), notebook);
+    mountFacilitator(document.querySelector('.center'), { ...config, ambient });
   }
 }).catch(() => {}); // Standalone static builds have no local gateway.

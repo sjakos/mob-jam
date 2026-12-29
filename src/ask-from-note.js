@@ -1,6 +1,6 @@
 import { contextText, objectives } from './note-context.js';
 
-export function askFromNote(note, notes) {
+export function askFromNote(note, notes, suggestion) {
   const dialog = document.createElement('dialog');
   dialog.id = 'ask-note';
   dialog.innerHTML = `
@@ -34,6 +34,10 @@ export function askFromNote(note, notes) {
     </form>`;
   const find = s => dialog.querySelector(s);
   const form = find('form'), submit = find('[type=submit]'), message = find('[role=alert]');
+  if (suggestion) {
+    form.elements.mode.value = suggestion.mode;
+    for (const box of form.querySelectorAll('[name=agents]')) box.checked = box.value === suggestion.agent;
+  }
   const extras = notes.filter(n => n.id !== note.id).reverse();
   for (const other of extras) {
     const label = document.createElement('label');

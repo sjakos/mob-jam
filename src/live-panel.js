@@ -1,6 +1,6 @@
 import { connectLive } from './live-media.js';
 
-export function mountFacilitator(parent, { configured }) {
+export function mountFacilitator(parent, { configured, ambient }) {
   const panel = document.createElement('section');
   panel.className = 'facilitator';
   panel.innerHTML = `
@@ -16,6 +16,8 @@ export function mountFacilitator(parent, { configured }) {
       Selected workers send the card to their configured model providers. Their replies appear in Delegate work.
       Live media and raw transcripts are not attached to worker jobs.</p>
     </details>
+    <label><input id="live-quiet" type="checkbox" checked> Quiet mode · mute facilitator audio</label>
+    <p>Human captions can suggest tasks and links in the private stage inbox. Review before sharing. Stop clears suggestions.</p>
     <label><input id="consented" type="checkbox"> Everyone agrees to sharing this mic and screen with OpenAI.</label>
     <div class="row"><button id="live-start" class="primary" disabled>Start sharing</button>
       <button id="live-pause" disabled>Pause</button><button id="live-stop">Stop &amp; clear</button>
@@ -39,6 +41,7 @@ export function mountFacilitator(parent, { configured }) {
     previous?.connection?.close();
     caller = speaker = el('captions').textContent = '';
     seen.clear();
+    if (clear) ambient.clear(); else ambient.pause();
     if (clear) el('drafts').replaceChildren();
     consent.checked = false;
     start.disabled = el('live-pause').disabled = true;
@@ -99,6 +102,8 @@ export function mountFacilitator(parent, { configured }) {
     send('A private draft awaits human review. No shared action yet.');
   }
   el('new-draft').onclick = () => draft(caller || speaker);
+  const quiet = el('live-quiet');
+  quiet.onchange = () => session?.connection?.setMuted(quiet.checked);
   el('live-stop').onclick = () => reset('Off', true);
   el('live-pause').onclick = () => reset('Paused');
   consent.onchange = () => {
@@ -122,7 +127,10 @@ export function mountFacilitator(parent, { configured }) {
       if (event.type === 'session.started') state.textContent = 'Sharing mic + screen';
       if (event.type === 'error' || event.type === 'session.ended') return reset('Session ended');
       if (typeof event.delta === 'string') {
-        if (event.type === 'session.input_transcript.delta') caller = (caller + event.delta).slice(-1400);
+        if (event.type === 'session.input_transcript.delta') {
+          caller = (caller + event.delta).slice(-1400);
+          ambient.push(event.delta);
+        }
         if (event.type === 'session.output_transcript.delta') speaker = (speaker + event.delta).slice(-1400);
         el('captions').textContent = [caller, speaker].filter(Boolean).join(' · ');
       }
@@ -135,9 +143,10 @@ export function mountFacilitator(parent, { configured }) {
       }
     }
     try {
-      current.connection = await connectLive({ token, signal: current.controller.signal, onEvent,
+      current.connection = await connectLive({ token, muted: quiet.checked, signal: current.controller.signal, onEvent,
         onEnd: () => { if (session === current) reset('Sharing ended'); } });
       if (session !== current) current.connection.close();
+      else current.connection.setMuted(quiet.checked);
     } catch {
       if (session === current) reset('Could not connect. Choose a tab or window and check mic permissions and API access.');
     }

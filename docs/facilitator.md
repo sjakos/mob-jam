@@ -15,6 +15,28 @@ npm run facilitate
 
 Open the printed loopback URL and connect **Local agent gateway** with the human bridge token. Treat that token as permission to start paid sessions, publish cards and run workers. Keep it private. Without an API key, **Draft manually** still exercises review and dispatch.
 
+## Ambient suggestions
+
+Start with **Suggestion inbox** under the stage. It works without an API key. Put a note about “invitation retries” in Overview, switch to Questions and try **Check text** with “Document the invitation retries.” The inbox should propose Hermes and show the earlier note with the matching terms.
+
+| Cue | Suggested next step |
+| --- | --- |
+| “We agreed to use a preview.” | Review a decision |
+| “Let's park the permission question.” | Save a parked note |
+| “Didn't we already decide the invitation retries?” | Revisit related notes |
+| “Document the invitation retries.” | Ask Hermes to document the approach |
+| “What if we tried batch review?” | Ask Codex to explore alternatives |
+| “Critique this layout.” | Ask Codex for a critique and test |
+| “Check whether keyboard access is required.” | Review a separate public search question |
+
+With consent and a live session, the browser checks incoming human caption fragments after a 700 ms pause. Quiet mode starts with the assistant's audio muted. This does not mute the microphone or stop provider processing. Assistant replies and screen text do not feed the local cue detector. Only the presenting microphone is captured. A remote participant can use typed cues or their own consented session.
+
+The detector uses English phrases and shared word overlap locally. It may miss paraphrases or misread negation. The collapsed inbox holds six suggestions in this tab. Review the destination, edit the text and optionally pick a related note. **Open note** changes focus only when clicked. The proposed destination stays on the topic where the cue was heard.
+
+**Share to topic** copies the reviewed text into the shared notebook. **Share and review assignment** also opens the worker selection dialog. Cancelling that dialog leaves the shared note in place. Linking a note does not include its text in an assignment. Select extra evidence explicitly and check the preview before sending. Public research starts with an empty question. If the bridge is still syncing, wait and retry after confirming the note.
+
+Pause retains suggestions and drops unfinished captions. Stop clears pending suggestions and manual input. Previously shared notes remain on connected replicas. Keep the inbox out of any captured window.
+
 ## Walk through a screen
 
 1. Explain the destinations under **Where the data goes** and get everyone's agreement. The checkbox records your confirmation in the UI only. There is no automatic consent check for new participants. Pause if anyone joins or withdraws permission.
