@@ -29,7 +29,7 @@ A team lead wants to invite eight contractors to one project. Two addresses alre
 | 7–11 | Add a note on partial failure. Use **Ask agent** and **Document the approach** with Hermes. | On the pin, ask Codex to **Explore alternatives**. Review the selection and choose whether to include the approved frame. Start while Hermes is working. |
 | 11–15 | Branch from the question to explore per-row confirmation. Keep a draft open while switching topics. | Branch to explore batch review. Ask a separate public question about accessible error messages. Continue discussing recovery while the workers run. |
 | 15–18 | Choose **Include as finding** and **Merge selected findings**. Check the original evidence and both branches remain accessible. | Try **Private investigation** off screen, edit an excerpt, then publish it to the intended topic. Request **Prototype an interaction**, promote the preview and comment on that version. |
-| 18–20 | Stop sharing and disconnect after results arrive. | Reload the same profile. Use **Catch up on activity** to reopen evidence, results and the merged decision. Explain the chosen behavior and one rejected alternative. |
+| 18–20 | Stop sharing and disconnect after results arrive. | Reload the same profile. Use **Catch up** under Activity to reopen evidence, results and the merged decision. Explain the chosen behavior and one rejected alternative. |
 
 A frozen view is local. The presenter approves a preview of their current frame, which may differ from the frozen view. Check alignment before saving. Pointers, sketches and reactions expire. Approved images and shared notes persist. Stopping a stream cannot retract a saved copy.
 

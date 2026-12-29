@@ -1,0 +1,131 @@
+/* Shared defaults and room layout. Keep media geometry in stage.css. */
+:root {
+  --paper:#f7f7f3;
+  --surface:#fff;
+  --ink:#191a1d;
+  --quiet:#606168;
+  --line:#cdcdc8;
+  --blue:#2538e9;
+  --wash:#e9ecff;
+  --radius:5px;
+  --gutter:clamp(16px,3.2vw,62px);
+  --caption: 500 11px/1.4 ui-monospace, "Liberation Mono", monospace;
+  font: 450 14px/1.45 "Space Grotesk Variable", Arial, sans-serif;
+  color:var(--ink);
+  background:var(--paper);
+  accent-color:var(--blue);
+}
+body {max-width:1920px;margin:auto}
+:where(button,input,select,textarea,a,summary):focus-visible,
+.topic-notebook :focus-visible {outline:3px solid var(--blue);outline-offset:3px}
+small,.muted,.section-label,.card label,.work th,.empty,.stage-hint {color:var(--quiet)}
+a {color:var(--blue)}
+button, input, textarea, select, .topic-notebook :is(button,input,textarea,select) {
+  background:var(--surface); color:var(--ink); border:1px solid var(--line);
+  border-radius:var(--radius);min-height:38px;
+}
+button,.topic-notebook button,[data-connect] {
+  font-weight:600;font-size:13px;transition:background-color .14s,border-color .14s;
+}
+button:enabled:hover,.topic-notebook button:enabled:hover {border-color:var(--ink);background:var(--paper)}
+button.primary,#notebook button.nb-primary,[data-connect],.stage-actions [data-share]:enabled,
+#bridge-connect,#offer {
+  background:var(--ink);color:white;border:1px solid var(--ink);
+}
+[data-connect] {text-decoration:none;padding:8px 14px;border-radius:var(--radius);display:flex;gap:16px;align-items:center}
+#app :is(button.primary,button.nb-primary,[data-connect],[data-share]:enabled,#offer,#bridge-connect):hover {
+  background:var(--blue);border-color:var(--blue);color:white;
+}
+button:disabled {opacity:1;color:#78797b;background:transparent;border-color:#dddeda}
+input[type=checkbox] {min-height:0}
+header {padding:0 var(--gutter);min-height:78px;background:transparent;border-color:var(--line)}
+.brand {gap:7px}
+.brand svg {color:var(--blue)}
+h1 {font-size:34px;letter-spacing:-.08em;line-height:1}
+header nav {display:flex;gap:clamp(8px,2vw,34px);margin-right:auto;margin-left:4vw}
+header nav a {padding:10px 2px;color:var(--quiet);border-radius:0}
+header nav a:hover {background:none;color:var(--blue)}
+header nav [aria-current] {color:var(--ink);box-shadow:inset 0 -2px var(--blue)}
+#local-status,#peer-pill,.stage-badge,.nb-count,.stage-eyebrow,.nb-eyebrow,.slate-mode {
+  font:var(--caption);text-transform:uppercase;letter-spacing:.065em;color:var(--quiet);
+}
+#peer-pill,.stage-badge,.nb-count {background:none;border-radius:0;padding:0;color:var(--ink)}
+#peer-pill {border-left:1px solid var(--line);padding-left:16px;margin-left:8px}
+#peer-pill::before,.stage-badge::before {content:'';display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px}
+#floor {padding:0 var(--gutter);gap:0;grid-template-columns:minmax(0,1fr) clamp(362px,31vw,520px);border-color:var(--line)}
+.broadcast {padding:28px var(--gutter) 28px 0}
+#floor .shared-stage,#notebook {border:none;box-shadow:none;background:transparent;border-radius:0;padding:0}
+#floor .shared-stage {gap:15px}
+#notebook {
+  --nb-accent:var(--blue);--nb-muted:var(--quiet);--nb-line:var(--line);--nb-ink:var(--ink);
+  font:inherit;padding:28px 0 28px var(--gutter);border-left:1px solid var(--line);align-self:stretch;
+}
+.stage-eyebrow,.nb-eyebrow {display:block;margin:0 0 6px;color:var(--blue)}
+.stage-heading h2,#notebook .nb-heading h2 {
+  font-size:clamp(30px,2.7vw,48px);line-height:1.1;letter-spacing:-.06em;font-weight:600;
+}
+.stage-heading,.nb-heading {align-items:flex-end;padding-bottom:5px}
+.stage-badge,.nb-count {margin-bottom:5px}
+.stage-screen {border-radius:var(--radius);background:#101114}
+.stage-empty {background:var(--blue);color:white;padding:0}
+.stage-empty svg {width:100%;height:100%;stroke-width:1.25}
+.stage-empty .slate-mode,.stage-empty strong {position:absolute;left:4%;color:white}
+.slate-mode {top:6%}
+.stage-empty strong {bottom:6%;font-size:clamp(14px,1.3vw,24px);letter-spacing:-.035em}
+.stage-empty::after {content:'+';position:absolute;right:4%;top:5%;font:22px/1 monospace}
+.stage-hint {margin-top:-6px}
+.stage-review:empty {display:none}
+#agent-activity {border-top:1px solid var(--line);margin-top:18px;color:var(--quiet);font-size:13px;align-items:center}
+#agent-activity::before {content:'Agents';font:var(--caption);text-transform:uppercase;color:var(--ink);margin-right:10px}
+#notebook .nb-nav {margin:17px 0}
+.nb-compose,.nb-note {border-radius:var(--radius);background:var(--surface);padding:16px}
+.nb-compose {gap:14px}
+.nb-compose-head label:last-child {width:42%}
+#notebook .nb-compose textarea {min-height:108px;border:0;border-block:1px solid var(--line);border-radius:0;padding:12px 0;font-size:16px}
+#notebook .nb-compose-head :is(input,select) {color:var(--ink);font-size:14px}
+.nb-history-head {margin:26px 0 10px;border-bottom:1px solid var(--line);padding-bottom:10px;flex-wrap:wrap}
+.nb-history-head h3 {font-size:20px;letter-spacing:-.04em;margin-right:auto}
+#notebook .nb-history-head button {margin:0;padding:5px 8px;min-height:32px}
+.nb-empty,.nb-compose-foot small {font-size:12px}
+.nb-empty {padding:12px 0}
+.nb-label,.pill,.avatar,.avatar.agent {color:var(--blue);background:var(--wash);border-radius:var(--radius)}
+#group-panel,#voice-panel,.facilitator,.private-chat,.ambient-inbox,#ask-note, .right .panel,.card {
+  border:1px solid var(--line);background:white;color:var(--ink);border-radius:var(--radius);box-shadow:none;
+}
+.ambient-inbox {--ai-accent:var(--blue);--ai-line:var(--line);--ai-muted:var(--quiet);--ai-ink:var(--ink);font:inherit}
+.private-chat {margin-top:8px}
+#app .ambient-mark {padding:0;background:none;color:var(--blue)}
+.session-title {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;grid-column:1/-1;margin-bottom:16px}
+.session-title a {font-weight:600;text-decoration:none;padding:6px}
+#app .tag {background:var(--wash);color:var(--blue);border-radius:var(--radius)}
+#app #voice-panel input,.facilitator input[type=checkbox],#ask-note input[type=checkbox] {accent-color:var(--blue)}
+#app .ambient-count {background:var(--wash);color:var(--blue);border-radius:var(--radius)}
+.layout {border-top:1px solid var(--line)}
+aside,.right,.toolbar,.work,.work td input {background:var(--paper);border-color:var(--line)}
+.board {background-color:#ecece7;background-image:radial-gradient(#c4c4bf 1px,transparent 1px)}
+.board,.toolbar,.work,aside {padding:20px}
+.toolbar h2,.session-title h2,.work h2 {font-size:22px;letter-spacing:-.045em}
+.person,.panel,.card,.toolbar,.work {min-width:0;overflow-wrap:anywhere}
+.right .row,.toolbar,.work .row {flex-wrap:wrap}
+:target {scroll-margin-top:12px}
+@media (max-width:900px) {
+  #floor {grid-template-columns:1fr}
+  .broadcast {padding:20px 0}
+  #notebook {border:0;border-top:1px solid var(--line);padding:20px 0}
+  header {flex-wrap:wrap;gap:8px;padding-block:14px}
+  header nav {order:3;width:100%;margin:0;justify-content:space-between}
+  #local-status {display:none}
+  #peer-pill {border:0;margin:0;padding:0}
+  .stage-actions {gap:6px}
+  button.primary,#notebook button.nb-primary,#bridge-connect,#offer {min-height:44px}
+  .stage-actions>* {min-height:44px;flex:1 1 auto;justify-content:center}
+  .stage-empty .slate-mode {font-size:9px}
+  .stage-empty strong {font-size:12px}
+  .layout {display:flex;flex-direction:column}
+  .layout>aside:first-child {display:flex;flex-wrap:wrap;gap:8px}
+  .layout>aside:first-child :is(.divider,.section-label) {display:none}
+  #connections {display:block}
+}
+@media (prefers-reduced-motion:reduce) {
+  button,.topic-notebook button,[data-connect] {transition:none}
+}

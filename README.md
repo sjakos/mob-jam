@@ -4,6 +4,8 @@ A local-first room where engineers and product teams design together while their
 
 The first experiment follows one requirement through a design session, two independent agent assignments, and a shared review. The team should be able to reopen a generated view after its authoring agent leaves. The runnable prototype and its verification steps are below.
 
+See the [Mob design system](docs/design-system.md) for room layout, visual tokens and interaction standards.
+
 ## Start a session
 
 Install Git and download the archive for your operating system and CPU from the [Beads 1.4.2 release](https://github.com/gastownhall/beads/releases/tag/v1.4.2). Verify the archive against the release checksums, extract it and put the `bd` executable on your PATH. On Linux or macOS, if `~/.local/bin` is on your PATH, run `mkdir -p ~/.local/bin && install -m 755 bd ~/.local/bin/bd` in the extracted directory. The embedded Dolt engine runs locally without a database server.

@@ -12,7 +12,9 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
   root.className = 'ambient-inbox';
   root.dataset.ambientInbox = '';
   root.innerHTML = `
-    <summary><span class="ambient-heading"><span class="ambient-mark" aria-hidden="true">✦</span>
+    <summary><span class="ambient-heading"><svg class="ambient-mark" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+      <path d="M2 11l3-7h10l3 7v5H2zM2 11h5l1 2h4l1-2h5"/>
+    </svg>
       <span>Suggestion inbox <small>Private · this tab</small></span></span>
       <span class="ambient-count" data-ambient-count>0</span></summary>
     <div class="ambient-body">

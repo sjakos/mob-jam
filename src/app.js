@@ -8,7 +8,9 @@ import { mountStage } from './stage.js';
 import { askFromNote } from './ask-from-note.js';
 import { mountAmbient } from './ambient.js';
 import { mountFacilitator } from './live-panel.js';
+import '@fontsource-variable/space-grotesk/index.css';
 import './style.css';
+import './design.css';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
 import { createPeer } from './peer.js';
@@ -30,15 +32,19 @@ let peer, stopBridge;
 const error=e=>{$('error').textContent=e?.message||String(e);};
 const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){error(err);}};
 app.innerHTML=`
-<header><div class="brand"><span class="logo">M</span><div><h1>Mob</h1><small>Shared engineering room</small></div></div><div class="row"><nav class="row"><a href="#floor">Stage</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
+<header>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 48 32" width="45" fill="currentColor"><path d="M0 30V12L12 2v28zm16 0V12L28 2v28zm16 0V12L44 2v28z"/></svg><h1>Mob</h1></div>
+  <nav aria-label="Room"><a href="#floor">Stage</a><a href="#notebook">Notebook</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav>
+  <div class="row"><span id="local-status">Saved locally</span><span id="peer-pill" role="status">No peer</span></div>
+</header>
 <section id="floor">
   <div class="broadcast"><section id="voice-panel" hidden></section><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
   <section id="notebook"></section>
 </section>
 <div class="layout" id="workspace">
 <aside><p class="section-label">Participants</p><div id="participants"></div><div class="divider"></div><p class="section-label">Shared objects</p><div id="objects"></div></aside>
-<main class="center"><div class="toolbar"><div><h2>Design board</h2><small>Live object references</small></div><button id="add-view">+ Reference card</button></div><div class="board" id="board"></div><section class="work"><div class="row"><h2>Work list</h2><span class="spacer"></span><small>Same shared objects</small></div><div id="worklist"></div><div id="generated"></div></section><p id="error" class="err" role="alert"></p></main>
-<aside id="connections" class="right"><h2 style="margin-bottom:14px">Session controls</h2><div class="panel"><h3>Peer connection</h3><p class="muted">Exchange the offer and answer with a trusted peer. No content server.</p><label class="tiny" for="incoming">Received signal</label><textarea id="incoming" class="signal" spellcheck="false" placeholder="Paste peer signal"></textarea><div class="row"><button id="offer">Offer</button><button id="answer">Answer</button><button id="accept">Accept</button></div><label class="tiny" for="outgoing">Send this signal</label><textarea id="outgoing" class="signal" readonly spellcheck="false"></textarea><div class="row"><button id="disconnect">Disconnect</button><span id="peer-status" class="muted tiny">Disconnected</span></div></div>
+<main class="center"><div class="toolbar"><div><span class="stage-eyebrow">03 / Objects</span><h2>Design board</h2></div><button id="add-view">+ Reference card</button></div><div class="board" id="board"></div><section class="work"><div class="row"><h2>Work list</h2><span class="spacer"></span><small>Same shared objects</small></div><div id="worklist"></div><div id="generated"></div></section><p id="error" class="err" role="alert"></p></main>
+<aside id="connections" tabindex="-1" class="right"><div class="session-title"><h2>Session controls</h2><a href="#floor">↑ Stage</a></div><div class="panel"><h3>Peer connection</h3><p class="muted">Create an offer and send it to a trusted peer. They paste it and choose Answer. Paste their reply here and choose Accept.</p><label class="tiny" for="incoming">Received signal</label><textarea id="incoming" class="signal" spellcheck="false" placeholder="Paste peer signal"></textarea><div class="row"><button id="offer">Offer</button><button id="answer">Answer</button><button id="accept">Accept</button></div><label class="tiny" for="outgoing">Send this signal</label><textarea id="outgoing" class="signal" readonly spellcheck="false"></textarea><div class="row"><button id="disconnect">Disconnect</button><span id="peer-status" class="muted tiny">Disconnected</span></div></div>
 <div class="panel"><h3>Local agent gateway</h3><p class="muted">Use the bridge token printed by your local host. Agent tokens never enter the board.</p><label class="tiny" for="bridge-url">Host URL</label><input id="bridge-url" value="${escape(location.origin)}"><label class="tiny" for="bridge-token">Bridge token</label><input id="bridge-token" type="password" autocomplete="off"><div class="row"><button id="bridge-connect">Connect</button><button id="bridge-stop">Stop</button></div><p id="bridge-status" class="muted">Disconnected</p></div>
 <div class="panel"><h3>Delegate work</h3><div class="stack"><select id="assign-agent" aria-label="Agent"></select><select id="assign-object" aria-label="Object"></select><input id="objective" placeholder="Objective" aria-label="Objective"><button id="assign" class="primary">Assign work</button></div><div id="runs"></div></div>
 </aside></div>`;
@@ -46,14 +52,25 @@ app.innerHTML=`
 const notebook = mountNotebook($('notebook'), {
   room, identity: group?.identity, storageKey: group && storageKey, onAsk: note => askFromNote(note, notebook.notes()),
 });
-const stage = mountStage($('stage'), { getPeer: () => peer, notebook });
+const stage = mountStage($('stage'), { getPeer: () => peer, notebook, group });
+const links = [...app.querySelectorAll('header nav a')];
+function markSection() {
+  const target = window.scrollY === 0 ? '#floor' : location.hash || '#floor';
+  for (const link of links) {
+    if (link.hash === target) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange', markSection);
+new IntersectionObserver(markSection, { threshold: 1 }).observe(app.querySelector('header'));
+markSection();
 mountPreviews($('previews'), { room, notebook });
 
 function showActivity(invocations) {
   const activity = $('agent-activity');
   const jobs = invocations.filter(i => i.noteId).sort((a,b) => b.createdAt - a.createdAt);
   if (!jobs.length) {
-    activity.textContent = 'Add a note or pin, then choose Ask agent to explore it in parallel.';
+    activity.textContent = 'Choose “Ask agent” on a note to start a review.';
     return;
   }
   const notes = new Map(notebook.notes().map(n => [n.id,n]));

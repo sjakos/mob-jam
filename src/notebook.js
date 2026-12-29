@@ -34,18 +34,18 @@ export function mountNotebook(container, { room, identity, storageKey, onAsk = (
   const author = () => alias;
   container.classList.add('topic-notebook');
   container.innerHTML = `
-    <div class="nb-heading"><div><span class="nb-eyebrow">COLLABORATION</span><h2>Topic notebook</h2></div><span class="nb-count" data-nb-count></span></div>
-    <button type="button" class="nb-catchup-button" data-nb-catchup>Catch up on activity</button>
+    <div class="nb-heading"><div><span class="nb-eyebrow">02 / Shared</span><h2>Notebook</h2></div><span class="nb-count" data-nb-count></span></div>
+
     <div class="nb-nav"><label>Focus <select data-nb-topic aria-label="Notebook topic"></select></label><button type="button" data-nb-new>+ Topic</button></div>
     <form class="nb-new-topic" hidden><input maxlength="60" required placeholder="Topic name" aria-label="New topic name"><button type="submit">Create</button><button type="button" data-nb-cancel-topic>Cancel</button></form>
     <div class="nb-branch-bar" hidden><span></span><button type="button" data-nb-source>Source note</button><button type="button" data-nb-merge>Merge selected findings</button></div>
     <form class="nb-compose">
       <div class="nb-compose-head"><label>Display name <input data-nb-author maxlength="40" required></label><label>Label <select data-nb-label><option>Note</option><option>Decision</option><option>Question</option><option>Action</option></select></label></div>
       <div class="nb-reply" hidden><span></span><button type="button" data-nb-cancel-reply>Cancel reply</button></div>
-      <textarea data-nb-text rows="3" maxlength="4000" required placeholder="Capture a thought while the walkthrough continues…" aria-label="Note text"></textarea>
+      <textarea data-nb-text rows="3" maxlength="4000" required placeholder="Write a note for the room…" aria-label="Note text"></textarea>
       <div class="nb-compose-foot"><small>Shared with the room</small><button class="nb-primary" type="submit">Add note</button></div>
     </form>
-    <div class="nb-history-head"><h3>Activity</h3><button type="button" data-nb-history>All topics</button></div>
+    <div class="nb-history-head"><h3>Activity</h3><button type="button" class="nb-catchup-button" data-nb-catchup>Catch up</button><button type="button" data-nb-history>All topics</button></div>
     <div class="nb-history" aria-live="polite"></div>
     <dialog class="nb-branch-dialog"><form><div class="nb-heading"><h3>Branch from note</h3><button type="button" data-nb-close-branch>Cancel</button></div>
       <label>Alternative topic name <input required maxlength="60" data-nb-branch-title></label><p>Explore this alternative in a linked topic.</p><button type="submit" class="nb-primary">Create branch</button></form></dialog>

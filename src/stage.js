@@ -2,20 +2,38 @@ import './stage.css';
 import { mountGestures } from './gestures.js';
 import './gestures.css';
 
+// A stack of tilted rings forms the idle slate. No playback or network required.
+function signalArtwork() {
+  return Array.from({ length: 68 }, (_, i) => {
+    const t = i / 67;
+    const x = 167 + 466 * t;
+    const y = 225 - 57 * Math.sin(2 * Math.PI * t);
+    const tilt = -34 + 78 * t;
+    const radius = 106 + 32 * Math.cos(2 * Math.PI * t);
+    return `<ellipse rx="68" ry="${radius}" transform="translate(${x} ${y}) rotate(${tilt})"/>`;
+  }).join('');
+}
+
 /** Mount a private, live screen stage. Only explicitly approved frames enter the notebook. */
-export function mountStage(container, { getPeer, notebook }) {
+export function mountStage(container, { getPeer, notebook, group }) {
   container.innerHTML = `
     <section class="shared-stage" aria-label="Shared screen stage">
-      <div class="stage-heading"><div><span class="stage-eyebrow">Live collaboration</span><h2>Shared stage</h2></div><span class="stage-badge" data-badge>Idle</span></div>
+      <div class="stage-heading"><div><span class="stage-eyebrow">01 / Room</span><h2>Shared stage</h2></div><span class="stage-badge" data-badge>Idle</span></div>
       <div class="stage-screen" data-screen>
         <video data-video autoplay playsinline muted></video><canvas data-frozen hidden></canvas>
-        <div class="stage-empty" data-empty><strong>No screen shared</strong><span>Share a browser tab or window with the room.</span></div>
+        <div class="stage-empty" data-empty>
+          <svg viewBox="0 0 800 450" aria-hidden="true" fill="none" stroke="currentColor">
+            ${signalArtwork()}
+          </svg>
+          <span class="slate-mode">${group ? 'LiveKit' : 'Direct WebRTC'}</span>
+          <strong>No screen shared</strong>
+        </div>
         <div class="stage-overlay" data-overlay></div>
       </div>
       <button type="button" class="stage-secondary" data-swap hidden><span class="stage-thumbnail"><video data-secondary-video autoplay playsinline muted></video><span class="stage-thumb-pointer" data-thumb-pointer hidden></span></span><span data-secondary-label>Swap view</span></button>
-      <div class="stage-actions"><button data-share>Share screen</button><button data-stop hidden>Stop sharing</button><button data-freeze disabled>Freeze view</button><button data-pin disabled>Place pin</button></div>
+      <div class="stage-actions"><a data-connect href="${group ? '#group-panel' : '#connections'}">${group ? 'Join room' : 'Connect peer'} <span aria-hidden="true">↗</span></a><button data-share>Share screen</button><button data-stop hidden>Stop sharing</button><button data-freeze disabled>Freeze view</button><button data-pin disabled>Place pin</button></div>
       <div class="stage-tools" data-tools hidden><button type="button" data-draw>Draw</button><button type="button" data-arrow>Arrow</button><button type="button" data-react>👍 React</button></div>
-      <p class="stage-hint" data-hint role="status">Sharing sends your selected screen to everyone in this room. Your browser asks for capture permission.</p>
+      <p class="stage-hint" data-hint role="status">Everyone in the room can see the tab or window you share.</p>
       <form class="stage-compose" data-compose hidden><label>Pin note <input data-text maxlength="1000" required placeholder="Describe this location"></label><button type="submit">Add pin</button><button type="button" data-cancel>Cancel</button></form>
       <div class="stage-review" data-review></div>
     </section>`;
@@ -63,6 +81,7 @@ export function mountStage(container, { getPeer, notebook }) {
     frozen.hidden = !has || !frozenView;
     $('badge').textContent = frozenView ? 'View frozen' : primary === 'local' && ownId ? 'Presenting' : has ? 'Viewing live' : 'Idle';
     $('share').hidden = !!ownId;
+    $('connect').hidden = connected;
     $('share').disabled = !connected;
     $('tools').hidden = !has || !activeId();
     $('stop').hidden = !ownId;

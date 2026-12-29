@@ -24,6 +24,7 @@
     "test:mob": "TEST_MOB_WORKERS=1 node --test --test-concurrency=2 tests/browser/parallel.test.js tests/browser/private.test.js"
   },
   "dependencies": {
+    "@fontsource-variable/space-grotesk": "^6.0.1",
     "@modelcontextprotocol/sdk": "1.32.3",
     "livekit-client": "2.26.3",
     "livekit-server-sdk": "2.21.0",
