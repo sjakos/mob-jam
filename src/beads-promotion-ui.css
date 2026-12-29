@@ -1,0 +1,30 @@
+.beads-promotion {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+}
+.beads-promotion form:not([hidden]) {
+  display: grid;
+  gap: .8rem;
+}
+.beads-promotion label {
+  display: grid;
+  gap: .3rem;
+}
+.beads-promotion textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+.beads-promotion pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+}
+.beads-promotion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .5rem;
+}

@@ -6,7 +6,7 @@ function element(tag, value) {
   return node;
 }
 
-export function mountWorkPanel(root, { work, notebook, getActor, inspect }) {
+export function mountWorkPanel(root, { work, notebook, getActor, inspect, promote }) {
   root.innerHTML = `
     <summary>Tasks <span data-task-count></span></summary>
     <div class="task-panel">
@@ -74,6 +74,8 @@ export function mountWorkPanel(root, { work, notebook, getActor, inspect }) {
       row.append(summary);
       const owner = roster.find(p => p.participantId === task.ownerId);
       row.append(element('small', [task.status, owner ? owner.label : task.ownerId ? (task.ownerLabel || 'Owner') + ' (away)' : 'Unassigned'].join(' · ')));
+      if (promote && !task.conflicts?.length && task.status !== 'dismissed')
+        button(row, 'Promote to Beads', () => promote(task));
       if (task.reason) row.append(element('p', task.reason));
       if (task.conflicts?.length) row.append(element('p', 'Needs review · ' + task.conflicts.join(', ')));
       button(row, 'Inspect source and agent runs', control => inspect('action:' + task.id, control));

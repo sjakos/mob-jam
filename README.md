@@ -74,6 +74,14 @@ Label a notebook note **Action** to create a shared task. Open **Tasks** beside 
 
 Task details link to the source note and its agent attempts. **Ask agent** opens the local review dialog. Send the selected context there to start a run. An agent result leaves task resolution to the room. Parked tasks can return to the queue. For follow-up to resolved work, add a linked Action note. Concurrent edits may require reconciliation before work can continue.
 
+### Optional Beads promotion
+
+Point your local host at a trusted, existing project with a native embedded Dolt Beads database. Set `MOB_BEADS_PROJECT` to its absolute project directory and `MOB_BEADS_PREFIX` to its issue prefix before starting Mob. Optionally set `MOB_BEADS_NAME` for the destination label and `MOB_BEADS_VISIBILITY` to `public`, `private` or `unknown`. The visibility label comes from the host operator. If uncertain, review the text as public.
+
+Connect your local gateway and choose **Promote to Beads** on a shared task. Enter a title, description and acceptance criteria cleared for that project. Add existing destination issue IDs only if you want those dependencies. **Preview** shows the exact fields. **Create issue** writes to the configured local database and displays the issue ID. Task text and private material stay out of the form unless you explicitly enter them. Remote publication is handled through your project's normal Beads workflow.
+
+An expired or consumed preview requires a fresh review. If a response is interrupted, preview the same fields again. The connector checks for the original issue before attempting creation. The browser rehearsal uses a disposable database and can be run with `TEST_BEADS=1 node --test tests/browser/beads-promotion.test.js` after building.
+
 ## Room voice
 
 Connect a pair over direct WebRTC or join a [LiveKit room](docs/livekit-rooms.md). On **Stage**, choose **Join voice** and allow microphone access. Use headphones. **Mute** keeps you listening and **Leave voice** releases the microphone. The call works without an API key.

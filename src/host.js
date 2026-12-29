@@ -8,6 +8,8 @@ import { createFixtureRepo } from './fixture-repo.js';
 import { startMcpServer } from './mcp-server.js';
 import { facilitator } from './facilitator.js';
 import { createLiveSession } from './live-session.js';
+import { createBeadsPreview } from './beads-preview.js';
+import { createBeadsConnector, promotionIdentity } from './beads-connector.js';
 
 const secret = () => randomBytes(24).toString('base64url');
 const allowedHost = host => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host || '');
@@ -29,9 +31,13 @@ export function groupConfig({ url, room, identity }) {
   return {url:endpoint.origin,room,identity};
 }
 
-export async function startHost({ live=false, group=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
+export async function startHost({ live=false, group=null, beadsProject=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
   if (group) group = groupConfig(group);
   const room = seedRoom(createRoom());
+  const connector = beadsProject && createBeadsConnector(beadsProject);
+  const promotion = connector && createBeadsPreview({
+    project:beadsProject, room, lookupDependency:id => connector.lookupDependency(id),
+  });
   const scope = group ? JSON.stringify([group.url, group.room, group.identity]) : undefined;
   const fixture = group ? null : await createFixtureRepo();
   const mcp = !group && await startMcpServer(room,{port:mcpPort,tokens});
@@ -44,14 +50,37 @@ export async function startHost({ live=false, group=null, port=0, mcpPort=0, bri
     if(!allowedHost(req.headers.host) || !allowedOrigin(req.headers.origin,req.headers.host)) return respond(res,403,{error:'Host/origin refused'});
     try {
       if (req.url === '/live/status' && req.method === 'GET') {
-        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(group ? {group} : {}) });
+        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(promotion ? {beadsPromotion:true} : {}), ...(group ? {group} : {}) });
       }
-      if (req.method === 'POST' && ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url)) {
+      const isBeadsRequest = ['/beads/preview','/beads/promote','/beads/cancel'].includes(req.url);
+      if (req.method === 'POST' && (isBeadsRequest || ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url))) {
         const token = /^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
         if (!equal(token,bridgeToken)) return respond(res,401,{error:'Invalid bridge token'});
         if (req.headers['x-mob-room'] !== scope) return respond(res,403,{error:'Room changed. Reload the app.'});
         const buffers=[];let size=0;
-        for await(const chunk of req) {size+=chunk.length;if(size>2_000_000){respond(res,413,{error:'Update too large'});return;}buffers.push(chunk);}
+        for await(const chunk of req) {size+=chunk.length;if(size>(isBeadsRequest ? 48_000 : 2_000_000)){respond(res,413,{error:'Update too large'});return;}buffers.push(chunk);}
+        if (isBeadsRequest) {
+          if (!promotion) return respond(res,404,{error:'Beads promotion is disabled on this host.'});
+          const input = JSON.parse(Buffer.concat(buffers).toString());
+          if (req.url !== '/beads/preview' &&
+              (!input || typeof input.previewId !== 'string' || Object.keys(input).length !== 1))
+            return respond(res,400,{error:'Provide only the reviewed preview ID.'});
+          try {
+            if (req.url === '/beads/cancel') {
+              promotion.cancel(input.previewId);
+              return respond(res,200,{cancelled:true});
+            }
+            if (req.url === '/beads/preview') {
+              await connector.check();
+              const reviewed = await promotion.preview(input);
+              return respond(res,200,{ ...reviewed, ...promotionIdentity(beadsProject.prefix, reviewed) });
+            }
+            const reviewed = await promotion.consume(input.previewId);
+            return respond(res,200,await connector.promote(reviewed, () => promotion.assertCurrent(reviewed)));
+          } catch (error) {
+            return respond(res,409,{error:error.message});
+          }
+        }
         if (req.url !== '/sync') {
           if (!assistant) return respond(res, 404, { error: 'Facilitator disabled' });
           if (size > 128000) return respond(res, 413, { error: 'Too large' });
@@ -132,7 +161,13 @@ if(process.argv[1] && resolve(process.argv[1])===new URL(import.meta.url).pathna
   const index = process.argv.indexOf('--group');
   const [url, room, identity] = process.argv.slice(index+1);
   const group = index === -1 ? null : {url, room, identity};
-  const host=await startHost({live,group,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
+  const beadsProject = process.env.MOB_BEADS_PROJECT ? {
+    root:process.env.MOB_BEADS_PROJECT,
+    prefix:process.env.MOB_BEADS_PREFIX,
+    name:process.env.MOB_BEADS_NAME || process.env.MOB_BEADS_PREFIX,
+    visibility:process.env.MOB_BEADS_VISIBILITY || 'unknown',
+  } : null;
+  const host=await startHost({live,group,beadsProject,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
   console.log(JSON.stringify({url:host.url,mcpUrl:host.mcpUrl,bridgeToken:host.bridgeToken,agentTokens:live ? undefined : host.tokens,fixtureRepo:host.fixtureRepo},null,2));
   const stop=async()=>{await host.close();process.exit(0);};process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }

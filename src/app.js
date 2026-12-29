@@ -1,3 +1,4 @@
+import { openBeadsPromotion } from './beads-promotion-ui.js';
 import { createRoomMicrophones } from './room-microphones.js';
 import { mountWorkPanel } from './work-panel.js';
 import { mountCommands } from './commands.js';
@@ -99,7 +100,7 @@ let offlineActorId = crypto.randomUUID();
 let onlineActorId;
 const getActor = () => presence.people().find(person => person.local) ||
   {participantId:offlineActorId, label:notebook.author(), local:true};
-const updateWork = mountWorkPanel($('tasks'), { work:room.work, notebook, getActor, inspect:inspector.inspect });
+const updateWork = mountWorkPanel($('tasks'), { work:room.work, notebook, getActor, inspect:inspector.inspect, promote: config.beadsPromotion ? openBeadsPromotion : null });
 let currentActivity;
 mountCommands(document.querySelector('[data-commands]'), { shell, inspector, notebook, activity: () => currentActivity });
 function updateRoom(snapshot = room.snapshot()) {
