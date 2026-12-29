@@ -1,3 +1,4 @@
+import { mountFacilitator } from './live-panel.js';
 import './style.css';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
@@ -33,7 +34,8 @@ function render(){
   $('participants').innerHTML=s.participants.map(p=>`<div class="person"><span class="avatar ${p.role==='agent'?'agent':''}">${p.role==='agent'?'AI':escape(p.name?.[0]||'H')}</span><div>${escape(p.name)}<small>${escape(p.revoked?'Revoked':p.role)}</small></div></div>`).join('');
   $('objects').innerHTML=s.objects.map(o=>`<div class="person"><span class="avatar">▤</span><span>${escape(o.title)}</span></div>`).join('');
   const byId=new Map(s.objects.map(o=>[o.id,o]));
-  $('board').innerHTML=s.views.filter(v=>v.kind==='object-card').map(v=>{const o=byId.get(v.objectId);if(!o)return '';return `<article class="card" data-card="${escape(v.id)}"><div class="card-title"><span class="pill">${escape(o.type)}</span><button class="secondary tiny" data-remove="${escape(v.id)}" aria-label="Remove placement">×</button></div><label>Title</label>${input(o,'title',v.id)}<label>Description</label><textarea class="description" data-object="${escape(o.id)}" data-field="description" data-view="${escape(v.id)}">${escape(o.description)}</textarea><label>Status</label>${statusInput(o,v.id)}<small>${escape(o.id)}</small></article>`;}).join('')||'<p class="empty">Add a reference card for an existing object.</p>';
+  const concerns = new Map(s.relations.filter(r => r.type === 'concerns').map(r => [r.fromId, byId.get(r.toId)?.title]));
+  $('board').innerHTML=s.views.filter(v=>v.kind==='object-card').map(v=>{const o=byId.get(v.objectId);if(!o)return '';return `<article class="card" data-card="${escape(v.id)}"><div class="card-title"><span class="pill">${escape(o.type)}</span><button class="secondary tiny" data-remove="${escape(v.id)}" aria-label="Remove placement">×</button></div><label>Title</label>${input(o,'title',v.id)}<label>Description</label><textarea class="description" data-object="${escape(o.id)}" data-field="description" data-view="${escape(v.id)}">${escape(o.description)}</textarea><label>Status</label>${statusInput(o,v.id)}<small>${escape(concerns.has(o.id) ? "Related to " + concerns.get(o.id) : o.id)}</small></article>`;}).join('')||'<p class="empty">Add a reference card for an existing object.</p>';
   $('worklist').innerHTML=table(s.objects,'worklist');
   $('generated').innerHTML=s.views.filter(v=>v.kind==='work-list').map(v=>`<div class="panel" style="margin-top:18px"><div class="row"><h3>${escape(v.title||'Generated view')}</h3><span class="pill">Persisted view</span><span class="spacer"></span><button data-remove="${escape(v.id)}">Remove</button></div>${table(s.objects.filter(o=>(!v.objectIds||v.objectIds.includes(o.id))&&(!v.status||o.status===v.status)),v.id)}</div>`).join('');
   const agentVal=$('assign-agent').value, objectVal=$('assign-object').value;
@@ -79,3 +81,7 @@ function trackSave() {
 }
 room.doc.on('update', trackSave);
 trackSave();
+
+fetch('/live/status').then(r => r.json()).then(config => {
+  if (config.enabled) mountFacilitator(document.querySelector('.center'), config);
+}).catch(() => {}); // Standalone static builds have no local gateway.

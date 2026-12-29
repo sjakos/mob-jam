@@ -38,6 +38,10 @@ git diff -- .beads/issues.jsonl
 
 The snapshot includes project memories. Keep secrets, private transcripts, repository credentials and personal notes out of it. A fresh bootstrap imports issue records and memories. It does not reproduce Dolt history or synchronize active clones. Use `bd backup init <directory>` and `bd backup sync` for a full database backup to a separate location. No Git or Dolt remote is configured in the original workspace.
 
+## Facilitate a walkthrough
+
+Run `npm run build` and `npm run facilitate` for the [opt-in GPT-Live facilitator](docs/facilitator.md). Review private drafts before publishing or requesting Hermes and Codex reviews. Set `OPENAI_API_KEY` on the host for microphone and screen sharing. Manual drafts work without it.
+
 ## Rehearse with two engineers
 
 Use the [30-minute rehearsal guide](docs/rehearsal.md) and [blank scorecard](docs/rehearsal-record.md) for mob-nco.9. After building, A runs `npm run rehearse -- hermes` and B runs `npm run rehearse -- codex`. These commands connect real model-backed workers to the browser assignments. The standalone demo below uses fixture clients.

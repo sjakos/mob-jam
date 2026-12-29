@@ -69,6 +69,27 @@ export function createRoom(doc = new Y.Doc({ guid: ROOM_ID })) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    publishProposal({ id, kind, text, focusId, agents }) {
+      if (!maps.objects.has(focusId)) throw new Error('Missing focus');
+      const objectId = 'proposal-' + id;
+      if (maps.objects.has(objectId) || maps.views.has('card-' + id) || maps.relations.has('link-' + id))
+        throw new Error('Already published');
+      const tasks = agents.map(agentId => {
+        const agent = record(maps.participants, agentId);
+        const taskId = id + '-' + agentId;
+        if (agent?.role !== 'agent' || agent.revoked || !maps.participants.has(agent.sponsorId)
+            || maps.invocations.has(taskId)) throw new Error('Worker unavailable');
+        return { id: taskId, agentId, sponsorId: agent.sponsorId, objectIds: [objectId],
+          objective: 'Review this ' + kind + ' and recommend a change and an acceptance test.' };
+      });
+      return doc.transact(() => {
+        putRecord(maps.objects, { id: objectId, type: kind, title: text.split('\n')[0].slice(0, 80),
+          description: text, status: 'open' });
+        putRecord(maps.relations, { id: 'link-' + id, type: 'concerns', fromId: objectId, toId: focusId });
+        room.createView({ id: 'card-' + id, kind: 'object-card', objectId });
+        return tasks.map(task => room.assign(task));
+      });
+    },
     patchObject(id, patch) {
       assertString(id, 'object id');
       const target = maps.objects.get(id);

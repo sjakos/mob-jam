@@ -14,7 +14,9 @@
     "test:mixed": "node scripts/smoke.js --mixed",
     "test:lifecycle": "node scripts/lifecycle.js",
     "rehearse": "node scripts/rehearse.js",
-    "test:rehearsal": "node scripts/check-rehearsal.js"
+    "test:rehearsal": "node scripts/check-rehearsal.js",
+    "facilitate": "node --env-file-if-exists=.env src/host.js --facilitator",
+    "test:facilitator": "TEST_LIVE_WORKERS=1 node --test tests/browser/facilitator.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
