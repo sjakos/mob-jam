@@ -50,6 +50,8 @@ Keep credentials, private transcripts and personal notes out of issues, memories
 
 Follow the [two-engineer stage rehearsal](docs/multiplexed-room.md) to share two windows, pin feedback, branch the discussion and send selected evidence to your own Hermes and Codex workers. Direct screen sharing and local worker dispatch work without a GPT-Live key.
 
+The optional [three-peer transport experiment](docs/spikes/group-media.md) measures selective video subscriptions with direct mesh and self-hosted LiveKit. The room itself still connects two peers directly.
+
 ## Ambient facilitation
 
 Open the **Suggestion inbox** below the stage in `npm run facilitate`. Try “Document the invitation retry policy” or “What if we tried a second confirmation?” The inbox works with typed cues and optional live human captions. [Review the privacy and assignment flow](docs/facilitator.md#ambient-suggestions).

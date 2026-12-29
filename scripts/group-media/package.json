@@ -1,0 +1,10 @@
+{
+  "name": "mob-group-media-check",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node compare.js" },
+  "dependencies": {
+    "livekit-client": "2.26.3",
+    "livekit-server-sdk": "2.21.0"
+  }
+}
