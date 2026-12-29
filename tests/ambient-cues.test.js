@@ -51,4 +51,38 @@ test('recognizes indirect questions and keeps negated tasks private', () => {
   detector.push("Didn’t we already decide this? What if we did the opposite? We should check whether that's accessible. Don’t research this.");
   detector.flush();
   assert.deepEqual(cues, ['recall', 'options', 'research']);
+  detector.reset();
+});
+
+test('attaches only the preceding sentence to short cues', () => {
+  const cues = [], detector = createCueDetector(cue => cues.push(cue));
+  detector.push('The migration is risky. Document this.'); detector.flush();
+  assert.equal(cues[0].context, 'The migration is risky.');
+  assert.equal(cues[0].text, 'Document this.');
+  detector.push("Let's park that."); detector.flush();
+  assert.equal(cues[1].context, 'The migration is risky.');
+  detector.push('Contractor access expires. Docu');
+  detector.push('ment this.'); detector.flush();
+  assert.equal(cues[2].context, 'Contractor access expires.');
+  detector.reset();
+});
+
+test('context expires and reset clears its timer', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cues = [], detector = createCueDetector(cue => cues.push(cue));
+  detector.push('The migration is risky.'); detector.flush();
+  t.mock.timers.tick(15001);
+  detector.push('What if we did the opposite?'); detector.flush();
+  assert.equal(cues[0].context, undefined);
+  detector.reset();
+  detector.push('Document this.'); detector.flush();
+  assert.equal(cues[1].context, undefined);
+  detector.reset();
+});
+
+test('bounds context to 400 characters', () => {
+  const cues = [], detector = createCueDetector(cue => cues.push(cue));
+  detector.push('x'.repeat(500) + '. Document this.'); detector.flush();
+  assert.equal(cues[0].context.length, 400);
+  detector.reset();
 });

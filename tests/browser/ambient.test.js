@@ -74,6 +74,17 @@ test('ambient review links topics and scopes MCP only after explicit send', {tim
   assert.equal(calls.length,1);
   assert.deepEqual(calls[0].agents,['agent-alpha']);
   assert.doesNotMatch(JSON.stringify(calls),/Internal escalation|private client/);
+  await manual('The invitation retries need a private exception. Let’s park that.');
+  assert.match(await page.innerText('[data-ambient-context]'), /private exception/);
+  assert.equal(await page.inputValue('[data-ambient-text]'), "Let's park that.");
+  assert.ok(await page.locator('[data-ambient-select]').count());
+  await page.selectOption('[data-nb-topic]', 'decisions');
+  assert.equal(await page.locator('[data-ambient-context]').count(), 0);
+  await page.click('[data-ambient-approve]');
+  await page.selectOption('[data-nb-topic]', 'questions');
+  const history = await page.innerText('.nb-history');
+  assert.match(history, /Let's park that/);
+  assert.doesNotMatch(history, /private exception/);
   await manual('Research accessible invitations.');
   await page.click('[data-ambient-approve]');
   assert.equal(await page.inputValue('#ask-note [name=mode]'),'research');

@@ -99,8 +99,14 @@ test('Live WebRTC drafts stay private until corrected and approved', { timeout: 
     assert.ok(await page.evaluate(() => document.activeElement.matches('[data-nb-text]')));
     assert.equal(await page.locator('[data-ambient-inbox]').getAttribute('open'), null);
     assert.equal(host.room.doc.getMap('notebookNotes').size, 0);
+    await page.evaluate(() => window.dc.send(JSON.stringify({
+      type:'session.input_transcript.delta', delta:'The contractor roster is outdated. Let’s park that.',
+    })));
+    await page.waitForSelector('[data-ambient-context]', { state:'attached' });
+    assert.match(await page.textContent('[data-ambient-context]'), /contractor roster/);
     await page.click('#live-pause');
-    assert.equal(await page.locator('[data-ambient-cue]').count(), 1);
+    assert.equal(await page.locator('[data-ambient-context]').count(), 0);
+    assert.equal(await page.locator('[data-ambient-cue]').count(), 2);
     await page.click('#new-draft');
     await page.click('#live-stop');
     assert.equal(await draft.count(), 0);

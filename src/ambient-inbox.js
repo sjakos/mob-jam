@@ -62,8 +62,8 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
     refresh();
   };
 
-  function add(cue) {
-    if (!cue || !cue.text) return;
+  function add({ context: earlier, ...cue }) {
+    if (!cue.text) return;
     // Preserve an actively edited card when the queue fills.
     if (list.children.length >= limit) {
       const oldest = [...list.children].reverse().find(card => !card.contains(document.activeElement));
@@ -86,6 +86,14 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
       (cue.mode ? ' · ' + (workers[cue.agent] || 'Worker') + ' review' : '');
     const edit = el('[data-ambient-text]');
     edit.value = cue.text;
+    if (earlier) {
+      const context = document.createElement('p');
+      context.dataset.ambientContext = '';
+      context.className = 'ambient-help';
+      context.textContent = 'Earlier, private · ' + earlier;
+      edit.parentElement.before(context);
+      setTimeout(() => { context.textContent = ''; context.remove(); }, 15000);
+    }
     const related = el('[data-ambient-related]');
     const matches = Array.isArray(cue.related) ? cue.related : [];
     let selected;
@@ -142,5 +150,11 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
   }
   let sequence = 0;
   refresh();
-  return { add, clear };
+  function forgetContext() {
+    for (const context of root.querySelectorAll('[data-ambient-context]')) {
+      context.textContent = '';
+      context.remove();
+    }
+  }
+  return { add, clear, forgetContext };
 }

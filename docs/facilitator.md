@@ -33,6 +33,8 @@ With consent and a live session, the browser checks incoming human caption fragm
 
 The detector uses English phrases and shared word overlap locally. It may miss paraphrases or misread negation. The collapsed inbox holds six suggestions in this tab. Review the destination, edit the text and optionally pick a related note. **Open note** changes focus only when clicked. The proposed destination stays on the topic where the cue was heard.
 
+For a short follow-up like “Let's park that”, the inbox can show the preceding subject as a private hint and use it to find relevant notes. The browser keeps up to 400 characters of the recent subject for 15 seconds. Short follow-ups do not replace it. Each hint disappears after 15 seconds or when you change topics, pause or stop. A typed example must include both sentences in the same submission. Only the editable text is shared, so rewrite vague requests before sharing.
+
 **Share to topic** copies the reviewed text into the shared notebook. **Share and review assignment** also opens the worker selection dialog. Cancelling that dialog leaves the shared note in place. Linking a note does not include its text in an assignment. Select extra evidence explicitly and check the preview before sending. Public research starts with an empty question. If the bridge is still syncing, wait and retry after confirming the note.
 
 Pause retains suggestions and drops unfinished captions. Stop clears pending suggestions and manual input. Previously shared notes remain on connected replicas. Keep the inbox out of any captured window.

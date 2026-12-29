@@ -6,7 +6,7 @@ import { askFromNote } from './ask-from-note.js';
 export function mountAmbient(container, notebook) {
   let liveTopic, manualCount = 0;
   function suggest(cue, topic) {
-    const related = relatedNotes(cue.text, notebook.notes());
+    const related = relatedNotes(cue.context || cue.text, notebook.notes());
     inbox.add({ ...cue, topicId: topic.id, topicTitle: topic.title, related });
   }
   const live = createCueDetector(cue => suggest(cue, liveTopic));
@@ -23,6 +23,7 @@ export function mountAmbient(container, notebook) {
     onClear: reset,
     onOpen: notebook.focus,
     onManual(text) {
+      manual.reset();
       manualCount = 0;
       manual.push(text);
       manual.flush();
@@ -37,14 +38,18 @@ export function mountAmbient(container, notebook) {
       }
     },
   });
+  notebook.onTopicChange(() => {
+    live.flush();
+    reset();
+    inbox.forgetContext();
+  });
   return {
     push(delta) {
       const topic = notebook.currentTopic();
-      if (liveTopic && liveTopic.id !== topic.id) live.flush();
       liveTopic = topic;
       live.push(delta);
     },
-    pause() { live.reset(); liveTopic = undefined; },
+    pause() { reset(); inbox.forgetContext(); },
     clear() { inbox.clear(); },
   };
 }

@@ -27,7 +27,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
   let caughtUpAt = 0;
   try { caughtUpAt = Number(localStorage.getItem('mob-notebook-caught-up')) || 0; } catch {}
   try { alias = localStorage.getItem('mob-notebook-alias') || alias; } catch {}
-  const listeners = new Set();
+  const listeners = new Set(), topicListeners = new Set();
   const topics = () => [...defaults, ...[...topicsMap.values()].filter(t => !defaults.some(d => d.id === t.id)).sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))];
   const notes = () => [...notesMap.values()].sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(n => ({ ...n }));
   const author = () => alias;
@@ -119,6 +119,7 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
       find('[data-nb-label]').value = draft?.label || 'Note';
       replyTo = draft?.replyTo || null;
       topic = next;
+      for (const notify of topicListeners) notify();
     }
     if (reply !== null) replyTo = reply;
     selected = select; showAll = false;
@@ -287,5 +288,5 @@ export function mountNotebook(container, { room, onAsk = () => {} }) {
   });
   room.subscribe(() => { render(); if (find('.nb-timeline').open) renderTimeline(); for (const listener of [...listeners]) listener(); });
   render();
-  return { currentTopic: () => topics().find(t => t.id === topic), author, add, notes, attach, focus, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { onTopicChange(fn) { topicListeners.add(fn); return () => topicListeners.delete(fn); }, currentTopic: () => topics().find(t => t.id === topic), author, add, notes, attach, focus, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 }
