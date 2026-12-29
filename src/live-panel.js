@@ -7,7 +7,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
   panel.innerHTML = `
     <div class="row"><h2>Live facilitator</h2><span class="tag">GPT-Live-1.2</span>
       <span class="spacer"></span><strong id="capture-state" role="status">Off</strong></div>
-    <p>OpenAI receives your microphone and selected tab or window. Share only the app under review.
+    <p id="live-scope">OpenAI receives your microphone and selected tab or window. Share only the app under review.
       Keep this room, credentials and private drafts out of the capture.</p>
     <details><summary>Where the data goes</summary>
       <p>Mob keeps recent captions and drafts in this tab. No media is recorded by Mob.
@@ -28,6 +28,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
   parent.prepend(panel);
   const el = id => panel.querySelector('#' + id);
   const start = el('live-start'), consent = el('consented'), state = el('capture-state');
+  let inRoom = false;
   let session, caller = '', speaker = '';
   const seen = new Set();
   const bridge = () => document.getElementById('bridge-status').textContent === 'Bridge connected'
@@ -48,6 +49,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
     start.disabled = el('live-pause').disabled = true;
     state.dataset.active = 'false';
     state.textContent = message;
+    previous?.onRoomEnd?.();
   }
   function draft(text, delegationId, source = session) {
     const form = document.createElement('form');
@@ -112,11 +114,12 @@ export function mountFacilitator(parent, { configured, ambient }) {
     start.disabled = !configured || !consent.checked || !!session;
   };
   window.addEventListener('pagehide', () => reset('Off', true));
-  start.onclick = async () => {
+  start.onclick = () => { if (!inRoom && consent.checked) begin(); };
+  async function begin(roomAudio, includeScreen = true, onRoomEnd) {
     const token = bridge();
     if (!token) { hint.textContent = 'Connect the local gateway first.'; return; }
-    if (!configured || !consent.checked || session) return;
-    const current = { controller: new AbortController() };
+    if (!configured || session || inRoom !== !!roomAudio) return;
+    const current = { onRoomEnd, controller: new AbortController() };
     session = current;
     start.disabled = true;
     el('live-pause').disabled = false;
@@ -125,7 +128,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
     hint.textContent = 'Pause to end capture. Recheck consent to start a new session.';
     function onEvent(event) {
       if (current !== session) return;
-      if (event.type === 'session.started') state.textContent = 'Sharing mic + screen';
+      if (event.type === 'session.started') state.textContent = roomAudio ? (includeScreen ? 'Room audio + screen' : 'Room audio') : 'Sharing mic + screen';
       if (event.type === 'error' || event.type === 'session.ended') return reset('Session ended');
       if (typeof event.delta === 'string') {
         if (event.type === 'session.input_transcript.delta') {
@@ -144,12 +147,26 @@ export function mountFacilitator(parent, { configured, ambient }) {
       }
     }
     try {
-      current.connection = await connectLive({ token, muted: quiet.checked, signal: current.controller.signal, onEvent,
+      current.connection = await connectLive({ token, roomAudio, includeScreen, muted: quiet.checked, signal: current.controller.signal, onEvent,
         onEnd: () => { if (session === current) reset('Sharing ended'); } });
       if (session !== current) current.connection.close();
       else current.connection.setMuted(quiet.checked);
     } catch {
       if (session === current) reset('Could not connect. Choose a tab or window and check mic permissions and API access.');
     }
+  }
+  const original = el('live-scope').textContent;
+  return {
+    ready: () => !!(configured && inRoom && !session && bridge()),
+    setRoom(value) {
+      if (value === inRoom) return;
+      inRoom = value;
+      reset('Off');
+      consent.parentElement.hidden = start.hidden = inRoom;
+      el('live-scope').textContent = inRoom ?
+        'Use Room voice to request permission from every participant. Captions and suggestions stay in the host tab until reviewed.' : original;
+    },
+    startRoom: begin,
+    stopRoom() { if (session?.onRoomEnd) reset('Room facilitation stopped'); },
   };
 }

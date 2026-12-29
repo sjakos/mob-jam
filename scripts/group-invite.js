@@ -20,7 +20,7 @@ export async function createGroupInvite({ room, identity, apiKey, apiSecret } = 
     roomJoin: true,
     room,
     canPublish: true,
-    canPublishSources: [TrackSource.SCREEN_SHARE],
+    canPublishSources: [TrackSource.SCREEN_SHARE, TrackSource.MICROPHONE],
     canPublishData: true,
     canSubscribe: true,
     roomAdmin: false,

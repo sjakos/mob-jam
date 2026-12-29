@@ -8,7 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "node --test tests/*.test.js",
-    "test:browser": "node --test tests/browser/*.test.js",
+    "test:browser": "node --test --test-concurrency=2 tests/browser/*.test.js",
     "start": "node src/host.js",
     "test:hermes": "node scripts/smoke.js",
     "test:live": "node scripts/smoke.js --live",
@@ -18,10 +18,10 @@
     "test:rehearsal": "node scripts/check-rehearsal.js",
     "group": "node --env-file-if-exists=.env src/host.js --facilitator --group",
     "group:invite": "node scripts/group-invite.js",
-    "test:group": "node --test tests/group/livekit.test.js",
+    "test:group": "node --test --test-concurrency=1 tests/group/*.test.js",
     "facilitate": "node --env-file-if-exists=.env src/host.js --facilitator",
-    "test:facilitator": "TEST_LIVE_WORKERS=1 node --test tests/browser/facilitator.test.js",
-    "test:mob": "TEST_MOB_WORKERS=1 node --test tests/browser/parallel.test.js tests/browser/private.test.js"
+    "test:facilitator": "TEST_LIVE_WORKERS=1 node --test --test-concurrency=2 tests/browser/facilitator.test.js",
+    "test:mob": "TEST_MOB_WORKERS=1 node --test --test-concurrency=2 tests/browser/parallel.test.js tests/browser/private.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

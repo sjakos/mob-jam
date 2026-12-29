@@ -1,0 +1,12 @@
+#voice-panel{padding:14px 18px;background:white;border:1px solid #cbdcd3;border-radius:14px;margin-bottom:12px}
+#voice-panel [hidden],#voice-panel[hidden],.facilitator [hidden]{display:none}
+#voice-panel .row{flex-wrap:wrap}
+#voice-panel small,#voice-panel p{display:block;margin-top:6px;line-height:1.5;overflow-wrap:anywhere;color:#53665e}
+#voice-panel [data-ai]{border-top:1px solid #dbe3dd;margin-top:12px;padding-top:10px}
+#voice-panel [data-ai] p{margin-bottom:8px;font-size:13px}
+#voice-panel input{width:auto;accent-color:#285b47}
+#voice-panel [data-live]{font-size:12px;font-weight:650;border-radius:12px;padding:4px 9px;background:#eef2f1;color:#46554f}
+#voice-panel [data-live=true]{color:#155733;background:#dcf4e3}
+#voice-panel [data-ai-state][data-live=true]{background:#ffebd4;color:#803900}
+#voice-panel [data-voice-error]:empty{display:none}
+#voice-panel [data-voice-error]{color:#98361a}

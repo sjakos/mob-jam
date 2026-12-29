@@ -1,6 +1,6 @@
 import { gatewayHeaders } from './gateway-headers.js';
 // Browser media transport for a server-owned GPT-Live session.
-export async function connectLive({ token, muted = true, onEvent = () => {}, onEnd = () => {}, signal }) {
+export async function connectLive({ token, roomAudio, includeScreen = true, muted = true, onEvent = () => {}, onEnd = () => {}, signal }) {
   const pc = new RTCPeerConnection();
   const audio = new Audio();
   audio.muted = muted;
@@ -58,24 +58,25 @@ export async function connectLive({ token, muted = true, onEvent = () => {}, onE
 
   try {
     check();
-    // Screen capture must be requested while the user activation is still fresh.
-    const screen = adopt(await navigator.mediaDevices.getDisplayMedia({
-      video: true, audio: false, selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'exclude',
-    }));
-    if (screen.getVideoTracks()[0].getSettings().displaySurface === 'monitor') {
-      throw new Error('Choose a tab or window');
+    // Own only a clone of the room mix. Closing Live must leave the call intact.
+    const mix = roomAudio && adopt(roomAudio);
+    if (includeScreen) {
+      const screen = adopt(await navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: false, selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'exclude',
+      }));
+      if (!['browser', 'window'].includes(screen.getVideoTracks()[0].getSettings().displaySurface)) {
+        throw Error('Choose a tab or window');
+      }
+      const video = pc.addTransceiver(screen.getVideoTracks()[0], {direction:'sendonly',streams:[screen]});
+      const codecs = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs;
+      if (video.setCodecPreferences && codecs?.some(c => c.mimeType.toLowerCase() === 'video/h264')) {
+        video.setCodecPreferences([...codecs.filter(c => c.mimeType.toLowerCase() === 'video/h264'),
+          ...codecs.filter(c => c.mimeType.toLowerCase() !== 'video/h264')]);
+      }
     }
-    const mic = adopt(await navigator.mediaDevices.getUserMedia({ audio: true, video: false }));
+    const mic = mix || adopt(await navigator.mediaDevices.getUserMedia({ audio: true, video: false }));
     check();
     pc.addTrack(mic.getAudioTracks()[0], mic);
-    const videoTransceiver = pc.addTransceiver(screen.getVideoTracks()[0], { direction: 'sendonly', streams: [screen] });
-    const codecs = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs;
-    if (videoTransceiver?.setCodecPreferences && codecs?.some(c => c.mimeType.toLowerCase() === 'video/h264')) {
-      videoTransceiver.setCodecPreferences([
-        ...codecs.filter(c => c.mimeType.toLowerCase() === 'video/h264'),
-        ...codecs.filter(c => c.mimeType.toLowerCase() !== 'video/h264'),
-      ]);
-    }
     pc.ontrack = ({ track, streams }) => {
       if (track.kind !== 'audio') return;
       audio.srcObject = streams[0] ?? new MediaStream([track]);

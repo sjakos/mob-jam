@@ -1,11 +1,33 @@
 import * as Y from 'yjs';
 
 // Manual signaling: only the explicitly chosen peer receives the SDP. No signaling service or STUN by default.
-export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {} } = {}) {
+export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {}, onAudio = () => {}, onVoice = () => {} } = {}) {
   const pc = new RTCPeerConnection({ iceServers: [] });
   let channel, closed = false, updating = false;
   let videoTransceiver, localVideo = null, remoteVideo = null, remoteActive = false, displayedVideo = null;
   let videoOperations = Promise.resolve();
+  let audioTransceiver, localAudio = null, remoteAudio = null, displayedAudio = null, remoteAudioActive = false;
+  let audioOperations = Promise.resolve();
+  function displayAudio() {
+    const track = remoteAudioActive && !closed ? remoteAudio : null;
+    if (track !== displayedAudio) { displayedAudio = track; onAudio('peer', track); }
+  }
+  function sendAudioState() { control({ kind: 'audio-state', active: !!localAudio }); }
+  function setAudio(track) {
+    if (closed) return Promise.reject(new Error('Peer is closed'));
+    if (track && track.kind !== 'audio') return Promise.reject(new Error('Expected an audio track'));
+    const operation = audioOperations.then(async () => {
+      if (closed) throw new Error('Peer is closed');
+      if (audioTransceiver) await audioTransceiver.sender.replaceTrack(track || null);
+      localAudio = track || null;
+      sendAudioState();
+    });
+    audioOperations = operation.catch(() => {});
+    return operation;
+  }
+  async function attachAudio() {
+    if (audioTransceiver) await audioTransceiver.sender.replaceTrack(localAudio);
+  }
   const control = (message) => {
     if (channel?.readyState !== 'open') return false;
     channel.send(JSON.stringify(message));
@@ -32,6 +54,13 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
     return operation;
   }
   pc.ontrack = ({ track, streams }) => {
+    if (track.kind === 'audio') {
+      remoteAudio = track;
+      track.addEventListener('ended', () => {
+        if (remoteAudio === track) { remoteAudio = null; displayAudio(); }
+      }, { once: true });
+      displayAudio(); return;
+    }
     if (track.kind !== 'video') return;
     remoteVideo = streams[0] || new MediaStream([track]);
     track.addEventListener('ended', () => { remoteVideo = null; displayVideo(); }, { once: true });
@@ -52,8 +81,8 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   doc.on('update', handleUpdate);
   function setup(dc) {
     channel = dc;
-    dc.onopen = () => { onStatus('Connected'); sendVideoState(); send(Y.encodeStateAsUpdate(doc)); };
-    dc.onclose = () => { remoteActive = false; displayVideo(); onStatus('Disconnected'); };
+    dc.onopen = () => { onStatus('Connected'); sendVideoState(); sendAudioState(); send(Y.encodeStateAsUpdate(doc)); };
+    dc.onclose = () => { remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); onStatus('Disconnected'); };
     dc.onerror = () => onStatus('Connection error');
     dc.onmessage = ({ data }) => {
       try {
@@ -61,6 +90,14 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
         if (m.kind === 'video-state') {
           if (typeof m.active !== 'boolean') throw new Error('Invalid video state');
           remoteActive = m.active; displayVideo(); return;
+        }
+        if (m.kind === 'audio-state') {
+          if (typeof m.active !== 'boolean') throw new Error('Invalid audio state');
+          remoteAudioActive = m.active; displayAudio(); return;
+        }
+        if (m.kind === 'voice') {
+          if (data.length > 4096 || !m.message || typeof m.message !== 'object' || Array.isArray(m.message)) throw new Error('Invalid voice message');
+          onVoice('peer', m.message); return;
         }
         if (m.kind === 'presence') {
           if (data.length > 4096 || !m.message || typeof m.message !== 'object' || Array.isArray(m.message)) throw new Error('Invalid presence');
@@ -82,7 +119,7 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   }
   pc.ondatachannel = e => setup(e.channel);
   pc.onconnectionstatechange = () => {
-    if (['failed','closed','disconnected'].includes(pc.connectionState)) { remoteActive = false; displayVideo(); onStatus('Disconnected'); }
+    if (['failed','closed','disconnected'].includes(pc.connectionState)) { remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); onStatus('Disconnected'); }
   };
   async function gather() {
     if (pc.iceGatheringState === 'complete') return;
@@ -95,15 +132,25 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
   }
   async function signal(local) { await pc.setLocalDescription(local); await gather(); return JSON.stringify(pc.localDescription); }
   function read(value,type) { const s = JSON.parse(value); if(s.type !== type || typeof s.sdp !== 'string') throw new Error('Invalid ' + type); return s; }
-  function close() { if(closed) return; closed=true; remoteActive = false; displayVideo(); doc.off('update',handleUpdate); pc.close(); pending.clear(); onStatus('Disconnected'); }
+  function close() { if(closed) return; closed=true; remoteActive = false; remoteAudioActive = false; displayAudio(); displayVideo(); doc.off('update',handleUpdate); pc.close(); pending.clear(); onStatus('Disconnected'); }
   return {
-    async offer() { videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' }); await attachVideo(); setup(pc.createDataChannel('mob-room', {ordered:true})); onStatus('Waiting for answer'); return signal(await pc.createOffer()); },
+    async offer() { videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' }); await attachVideo(); audioTransceiver = pc.addTransceiver('audio', { direction: 'sendrecv' }); await attachAudio(); setup(pc.createDataChannel('mob-room', {ordered:true})); onStatus('Waiting for answer'); return signal(await pc.createOffer()); },
     async answer(offer) { await pc.setRemoteDescription(read(offer,'offer'));
+      audioTransceiver = pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
+      if (audioTransceiver) { audioTransceiver.direction = 'sendrecv'; await attachAudio(); }
       videoTransceiver = pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
       if (videoTransceiver) { videoTransceiver.direction = 'sendrecv'; await attachVideo(); }
       onStatus('Waiting for peer'); return signal(await pc.createAnswer()); },
     async accept(answer) { await pc.setRemoteDescription(read(answer,'answer')); },
     setVideo,
+    setAudio,
+    sendVoice(message) {
+      if (closed || !message || typeof message !== 'object' || Array.isArray(message)) return false;
+      let encoded;
+      try { encoded = JSON.stringify({ kind: 'voice', message }); } catch { return false; }
+      if (encoded.length > 4096 || channel?.readyState !== 'open') return false;
+      try { channel.send(encoded); return true; } catch { return false; }
+    },
     sendPresence(message) {
       if (closed || !message || typeof message !== 'object' || Array.isArray(message)) return false;
       const encoded = JSON.stringify({ kind: 'presence', message });

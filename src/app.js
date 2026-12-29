@@ -1,3 +1,4 @@
+import { mountVoice } from './voice-panel.js';
 import { bindGateway } from './gateway-headers.js';
 import { mountGroupPanel } from './group-panel.js';
 import { mountPreviews } from './preview.js';
@@ -31,7 +32,7 @@ const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){e
 app.innerHTML=`
 <header><div class="brand"><span class="logo">M</span><div><h1>Mob</h1><small>Shared engineering room</small></div></div><div class="row"><nav class="row"><a href="#floor">Stage</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav><span class="tag" id="local-status">Saved locally</span><span class="tag" id="peer-pill">No peer</span></div></header>
 <section id="floor">
-  <div class="broadcast"><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
+  <div class="broadcast"><section id="voice-panel" hidden></section><div id="stage"></div><div id="agent-activity" aria-live="polite"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
   <section id="notebook"></section>
 </section>
 <div class="layout" id="workspace">
@@ -90,6 +91,13 @@ app.addEventListener('change',safe(e=>{const t=e.target;if(t.dataset.object){roo
 app.addEventListener('click',safe(e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;if(id)room.removeView(id);}));
 $('add-view').onclick=safe(()=>{const o=room.snapshot().objects[0];room.createView({id:crypto.randomUUID(),kind:'object-card',objectId:o.id,title:o.title});});
 $('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});$('objective').value='';});
+let live;
+if (config.enabled) {
+  mountPrivateThread($('private'), notebook);
+  const ambient = mountAmbient($('ambient'), notebook);
+  live = mountFacilitator(document.querySelector('.center'), { ...config, ambient });
+}
+const voice = mountVoice($('voice-panel'), { getPeer: () => peer, group, configured: config.configured, live });
 if (group) {
   $('offer').closest('.panel').remove();
   $('participants').previousElementSibling.hidden = true;
@@ -99,8 +107,8 @@ if (group) {
   $('bridge-url').readOnly = true;
   const panel = document.createElement('section');
   panel.id = 'group-panel';
-  $('stage').before(panel);
-  mountGroupPanel(panel, {group, doc:room.doc, stage, setPeer: next => { peer = next; }});
+  $('voice-panel').before(panel);
+  mountGroupPanel(panel, {voice, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
 } else {
   function newPeer() {
     $('outgoing').value = '';
@@ -108,8 +116,11 @@ if (group) {
     const connection = createPeer(room.doc, text => {
       if (peer !== connection) return;
       $('peer-status').textContent = $('peer-pill').textContent = text;
+      voice.status(text);
       stage.onStatus(text);
     }, {
+      onVoice: (id,m) => { if (peer === connection) voice.receive(id,m); },
+      onAudio: (id,track) => { if (peer === connection) voice.audio(id,track); },
       onVideo: stream => { if (peer === connection) stage.onVideo(stream); },
       onPresence: message => { if (peer === connection) stage.onPresence(message); },
     });
@@ -147,9 +158,3 @@ function trackSave() {
 }
 room.doc.on('update', trackSave);
 trackSave();
-
-if (config.enabled) {
-  mountPrivateThread($('private'), notebook);
-  const ambient = mountAmbient($('ambient'), notebook);
-  mountFacilitator(document.querySelector('.center'), { ...config, ambient });
-}

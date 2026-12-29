@@ -5,7 +5,7 @@ import { createGroupInvite } from '../scripts/group-invite.js';
 
 const credentials = { apiKey: 'test-key', apiSecret: 'test-secret' };
 
-test('invite grants only screen sharing, data and subscription for 30 minutes', async () => {
+test('invite grants screen sharing, microphone, data and subscription for 30 minutes', async () => {
   const jwt = await createGroupInvite({ room: 'room_1', identity: 'guest-1', ...credentials });
   const [header, payload, signature] = jwt.split('.');
   assert.equal(signature, createHmac('sha256', credentials.apiSecret).update(header + '.' + payload).digest('base64url'));
@@ -15,7 +15,7 @@ test('invite grants only screen sharing, data and subscription for 30 minutes', 
   assert.equal(claims.exp - claims.nbf, 1800);
   assert.deepEqual(claims.video, {
     roomJoin: true, room: 'room_1', canPublish: true,
-    canPublishSources: ['screen_share'], canPublishData: true,
+    canPublishSources: ['screen_share', 'microphone'], canPublishData: true,
     canSubscribe: true, roomAdmin: false,
   });
 });

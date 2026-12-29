@@ -4,7 +4,7 @@ Use this 20-minute rehearsal for mob-39u.14. The goal is to keep a conversation 
 
 ## Set up both seats
 
-Use Node.js 24, Git, a fresh Chromium profile per person and a separate voice call. Each engineer runs a local host in their checkout. Authenticate the workers you intend to use locally. The rehearsal needs Hermes on seat A and Codex on seat B. Real worker calls can use provider quota.
+Use Node.js 24, Git and a fresh Chromium profile and headphones per person. Each engineer runs a local host in their checkout. Authenticate the workers you intend to use locally. The rehearsal needs Hermes on seat A and Codex on seat B. Real worker calls can use provider quota.
 
 ```sh
 npm ci
@@ -16,7 +16,7 @@ For a second host on one machine, run `PORT=5174 npm run facilitate` from anothe
 
 1. Open **Connect**. In **Local agent gateway**, keep the local host URL and paste only your own human bridge token. Click **Connect** and wait for **Bridge connected**. Never exchange gateway or worker tokens.
 2. In **Peer connection**, A clicks **Offer** and privately sends the outgoing signal to B. B pastes it into **Received signal**, clicks **Answer** and returns the new signal. A pastes that answer and clicks **Accept**. Wait for both peers to connect. Signals can reveal network details. Direct WebRTC requires a reachable path between browsers. There is no relay fallback.
-3. Return to **Stage**. Use a synthetic app or whiteboard. Everyone connected can read and edit the shared replica and can independently capture what they see. Only pair with a trusted collaborator. The voice call and stage can run without GPT-Live. [Live facilitation](facilitator.md) has separate capture controls and requires a server key for model access.
+3. Return to **Stage**. Both choose **Join voice** and verify two-way audio and mute. Use a synthetic app or whiteboard. Everyone connected can read and edit the shared replica and can independently capture what they see. Only pair with a trusted collaborator. The voice call and stage can run without GPT-Live. [Live facilitation](facilitator.md) has separate capture controls and requires a server key for model access.
 
 ## Walk through a risky invite flow
 

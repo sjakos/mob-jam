@@ -14,7 +14,7 @@ npm run --silent group:invite -- ux-review-01 blair
 npm run --silent group:invite -- ux-review-01 cam
 ```
 
-Each command prints a different bearer token. Send each participant their own token privately with the endpoint, exact room name and identity. Keep tokens out of shared notes, URLs, source control and screen captures. These 30-minute invitations grant room join, data publication, screen video publishing and subscription. They carry no room administration permission. Expiry limits admission. To reconnect with an expired invite, request a new one. Reusing an identity may displace an existing connection.
+Each command prints a different bearer token. Send each participant their own token privately with the endpoint, exact room name and identity. Keep tokens out of shared notes, URLs, source control and screen captures. These 30-minute invitations grant room join, data publication, microphone and screen video publishing and subscription. They carry no room administration permission. Expiry limits admission. To reconnect with an expired invite, request a new one. Reusing an identity may displace an existing connection.
 
 ## Each participant
 
@@ -30,7 +30,7 @@ Replace the server and identity with your own. Open the loopback URL printed by 
 
 1. Check the room and identity above the stage. Paste only your own LiveKit invitation into **Join room**. The notebook, board and previously saved evidence for this room will synchronize with participants.
 2. Under **Connect**, paste the **bridgeToken** from your own terminal into **Local agent gateway**. Click **Connect** and wait for **Bridge connected**. Nobody else needs this token. Joining a room and connecting a gateway are separate actions.
-3. Use **Share screen** to publish one tab or window. Multiple people can present simultaneously. **Watch** selects one remote video at a time or no remote video. Your choice is local. Swap between your own and the selected screen using the thumbnail. Use an external call for conversation.
+3. Use **Share screen** to publish one tab or window. Multiple people can present simultaneously. **Watch** selects one remote video at a time or no remote video. Your choice is local. Swap between your own and the selected screen using the thumbnail. Choose **Join voice** to talk and hear all joined speakers regardless of which screen you watch. Generate fresh invites if older ones only allow screen publishing. The LiveKit operator relays microphone audio. See [room consent](facilitator.md#room-conversations) before enabling AI.
 4. Add notes, point or draw. Pin a question on the screen being watched. Only that presenter gets the frame approval controls. Saved frames are visible to the whole room. Explicitly opt in again to include a frame in a worker request.
 5. Use **Ask agent** on a shared note. Review the text and select your own Hermes, Codex or both. Other participants can send their own requests concurrently. The activity list shows the requester and worker. **Private investigation** stays off the shared replica until you publish an edited excerpt. Keep that window off screen share.
 6. **Leave room** stops screen sharing and the LiveKit connection. Local work, the bridge and previously approved jobs can continue. Rejoining the same room can publish the pending shared changes. Stop the local host when finished. If using the separate GPT-Live facilitator, use its own **Stop & clear** control to end that capture.

@@ -42,7 +42,11 @@ test('Live WebRTC drafts stay private until corrected and approved', { timeout: 
         window.captured.push(...media.getTracks());
         return media;
       };
-      navigator.mediaDevices.getDisplayMedia = async () => stream(document.createElement('canvas').captureStream());
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const video = stream(document.createElement('canvas').captureStream());
+        video.getVideoTracks()[0].getSettings = () => ({displaySurface:'browser'});
+        return video;
+      };
       navigator.mediaDevices.getUserMedia = async () => stream(new AudioContext().createMediaStreamDestination().stream);
     });
     await page.fill('#bridge-token', host.bridgeToken);

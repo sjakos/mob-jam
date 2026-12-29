@@ -58,6 +58,12 @@ npm run group -- wss://your-livekit-host.example ux-review-01 alex
 
 The [three-peer transport comparison](docs/spikes/group-media.md) covers selective subscriptions and hosting tradeoffs.
 
+## Room voice
+
+Connect a pair over direct WebRTC or join a [LiveKit room](docs/livekit-rooms.md). On **Stage**, choose **Join voice** and allow microphone access. Use headphones. **Mute** keeps you listening and **Leave voice** releases the microphone. The call works without an API key.
+
+To [invite the ambient facilitator](docs/facilitator.md#room-conversations), one host requests consent. Everyone in the room must agree before the host can start. Anyone can stop facilitation while keeping the call open.
+
 ## Ambient facilitation
 
 Open the **Suggestion inbox** below the stage in `npm run facilitate`. Try “Document the invitation retry policy” or “What if we tried a second confirmation?” The inbox works with typed cues and optional live human captions. [Review the privacy and assignment flow](docs/facilitator.md#ambient-suggestions).
