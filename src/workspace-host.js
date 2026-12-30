@@ -7,6 +7,7 @@ import { createWorkspaceAuth } from './workspace-auth.js';
 import { createWorkspaceAccess } from './workspace-access.js';
 import { WorkspaceAdmission } from './workspace-admission.js';
 import { redeemGuest, roomOperation } from './workspace-room-api.js';
+import { createWorkspaceDocumentApi, documentPath, claimPath, WorkspaceDocumentRouteError } from './workspace-document-api.js';
 
 const escape = text => String(text ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
@@ -67,6 +68,7 @@ function mediaPage(livekit) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Workspace media room</title><link rel="stylesheet" href="/workspace.css">
     ${livekit ? '<script defer src="/workspace-livekit.js"></script>' : ''}
+    <script defer src="/workspace-documents-panel.js"></script>
     <script defer src="/workspace-media.js"></script>
     <main><a href="/">Workspace</a><h1>Media room</h1>
     <form id="managed-room">
@@ -82,6 +84,7 @@ function mediaPage(livekit) {
       <button type="button" id="managed-leave" disabled>Leave room</button>
     </div>
     <div id="managed-media"></div>
+    <section id="managed-documents" hidden></section>
     </main></html>`;
 }
 
@@ -121,6 +124,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
   const store = new WorkspaceStore(database,{now});
   const rooms = new WorkspaceAdmission(store,{livekit,now});
   const access = createWorkspaceAccess({store,issuer,testLoopback,roomExists:(w,r) => rooms.roomExists(w,r)});
+  const documentApi = createWorkspaceDocumentApi({store,rooms,now});
   let auth, origin;
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control','no-store');
@@ -131,11 +135,19 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
     try {
       if (!origin || req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//'))
         return json(res,403,{error:'Host refused'});
-      if (req.method === 'POST' && req.headers.origin !== origin.origin)
-        return json(res,403,{error:'Origin refused'});
       const url = new URL(req.url,origin);
       if (url.origin !== origin.origin) return json(res,403,{error:'Origin refused'});
       if (!auth) return json(res,503,{error:'Workspace starting'});
+      if (req.method === 'POST' && claimPath.test(url.pathname)) {
+        if (req.headers.origin || req.headers.cookie) return json(res,403,{error:'Use your local gateway'});
+        return json(res,200,documentApi.claim(url.pathname,await readBody(req)));
+      }
+      if (req.method === 'POST' && req.headers.origin !== origin.origin)
+        return json(res,403,{error:'Origin refused'});
+      if (req.method === 'POST' && documentPath.test(url.pathname)) {
+        const view = documentApi.document({req,url,origin,data:await readBody(req),auth,access});
+        return json(res,200,view);
+      }
       if (url.pathname.startsWith('/auth/')) {
         if (await auth.handle(req,res,url)) return;
         return json(res,404,{error:'Unknown sign-in operation'});
@@ -144,9 +156,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
         return res.end(mediaPage(!!livekit));
       }
-      if (req.method === 'GET' && (url.pathname === '/workspace-media.js' || (livekit && url.pathname === '/workspace-livekit.js'))) {
-        const file = url.pathname === '/workspace-media.js' ? new URL('./workspace-media.js',import.meta.url)
-          : new URL('../node_modules/livekit-client/dist/livekit-client.umd.js',import.meta.url);
+      if (req.method === 'GET' && (['/workspace-media.js','/workspace-documents-panel.js'].includes(url.pathname) || (livekit && url.pathname === '/workspace-livekit.js'))) {
+        const file = url.pathname === '/workspace-livekit.js'
+          ? new URL('../node_modules/livekit-client/dist/livekit-client.umd.js',import.meta.url)
+          : new URL('.' + url.pathname,import.meta.url);
         const bytes = await readFile(file);
         res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});
         return res.end(bytes);
@@ -189,8 +202,9 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
       if (url.pathname.startsWith('/api/')) return json(res,200,outcome);
       res.writeHead(303,{Location:'/'});
       res.end();
-    } catch {
-      if (!res.headersSent) json(res,400,{error:'Workspace operation could not be completed'});
+    } catch (error) {
+      if (!res.headersSent && error instanceof WorkspaceDocumentRouteError) json(res,error.status,{error:error.message});
+      else if (!res.headersSent) json(res,400,{error:'Workspace operation could not be completed'});
       else res.end();
     }
   });

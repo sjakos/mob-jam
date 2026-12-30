@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
 import { startWorkspace } from '../../src/workspace-host.js';
 import { startWorkspaceIdp } from '../fixtures/workspace-idp.js';
@@ -39,6 +40,15 @@ test('Workspace issues scoped LiveKit grants and evicts a revoked guest', {timeo
   assert.equal(grant.proof,undefined);
   assert.equal((await guest.request.get(host.url+'/api/session')).status(),401);
   const admitted = await json(guest,endpoint+'/join',{});
+  const ownerLease = await json(owner,endpoint+'/join',{});
+  const document = await json(owner,endpoint+'/document/apply',{leaseId:ownerLease.leaseId,
+    operation:{id:randomUUID(),revision:0,type:'note.create',text:'Scoped room note'}});
+  assert.equal(document.notes.length,1);
+  const guestDocument = await json(guest,endpoint+'/document/read',{leaseId:admitted.leaseId});
+  assert.equal(guestDocument.notes[0].text,'Scoped room note');
+  assert.equal(guestDocument.canWrite,false);
+  assert.equal((await post(guest,endpoint+'/document/apply',{leaseId:admitted.leaseId,
+    operation:{id:randomUUID(),revision:1,type:'note.create',text:'Read-only guest write'}})).status(),400);
   const refreshed = await json(guest,endpoint+'/refresh',{leaseId:admitted.leaseId});
   await guest.goto(host.url+'/media');
   await guest.waitForFunction(() => !!globalThis.LivekitClient);
@@ -53,4 +63,5 @@ test('Workspace issues scoped LiveKit grants and evicts a revoked guest', {timeo
   assert.equal((await post(guest,endpoint+'/heartbeat',{leaseId:admitted.leaseId})).status(),400);
   assert.equal((await post(guest,endpoint+'/refresh',{leaseId:admitted.leaseId})).status(),400);
   assert.equal((await post(guest,endpoint+'/join',{})).status(),400);
+  assert.equal((await post(guest,endpoint+'/document/read',{leaseId:admitted.leaseId})).status(),403);
 });

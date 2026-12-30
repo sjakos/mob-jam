@@ -8,6 +8,7 @@ import { createFixtureRepo } from './fixture-repo.js';
 import { startMcpServer } from './mcp-server.js';
 import { facilitator } from './facilitator.js';
 import { createLiveSession } from './live-session.js';
+import { createWorkspaceAgentClient } from './workspace-agent-client.js';
 import { workspaceDestination } from './local-identity.js';
 import { createBeadsPreview } from './beads-preview.js';
 import { createBeadsConnector, promotionIdentity } from './beads-connector.js';
@@ -32,7 +33,7 @@ export function groupConfig({ url, room, identity }) {
   return {url:endpoint.origin,room,identity};
 }
 
-export async function startHost({ live=false, group=null, beadsProject=null, workspaceUrl=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
+export async function startHost({ live=false, group=null, beadsProject=null, workspaceUrl=null, enableWorkspaceAgent=false, workspaceTestLoopback=false, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
   if (group) group = groupConfig(group);
   const room = seedRoom(createRoom());
   const connector = beadsProject && createBeadsConnector(beadsProject);
@@ -43,6 +44,12 @@ export async function startHost({ live=false, group=null, beadsProject=null, wor
   const fixture = group ? null : await createFixtureRepo();
   const mcp = !group && await startMcpServer(room,{port:mcpPort,tokens});
   const assistant = live && facilitator(room, live.execute, live.research, group?.identity);
+  const workspaceAgent = enableWorkspaceAgent && assistant && createWorkspaceAgentClient({
+    workspaceUrl,testLoopback:workspaceTestLoopback,
+    run:({action,worker,signal}) => assistant.privateAnswer({
+      question:JSON.stringify(action), agent:worker === 'hermes' ? FIXTURE_IDS.alpha : FIXTURE_IDS.beta,
+    },{signal,objective:'Review the approved Workspace action. Return findings to the participant.'}),
+  });
   const uploads = new Map();
   const syncEpoch = secret();
   let syncRevision = 0;
@@ -53,15 +60,27 @@ export async function startHost({ live=false, group=null, beadsProject=null, wor
       if (req.url === '/live/status' && req.method === 'GET') {
         const destination = workspaceDestination(workspaceUrl, 'http://' + req.headers.host);
         return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(promotion ? {beadsPromotion:true} : {}),
-          ...(destination ? {workspaceUrl:destination} : {}), ...(group ? {group} : {}) });
+          ...(destination ? {workspaceUrl:destination} : {}), ...(workspaceAgent ? {workspaceAgent:true} : {}), ...(group ? {group} : {}) });
       }
       const isBeadsRequest = ['/beads/preview','/beads/promote','/beads/cancel'].includes(req.url);
-      if (req.method === 'POST' && (isBeadsRequest || ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url))) {
+      const agentRoute = /^\/api\/workspace-agent\/(claim|approve|cancel)$/.exec(req.url);
+      if (req.method === 'POST' && (agentRoute || isBeadsRequest || ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url))) {
         const token = /^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
         if (!equal(token,bridgeToken)) return respond(res,401,{error:'Invalid bridge token'});
         if (req.headers['x-mob-room'] !== scope) return respond(res,403,{error:'Room changed. Reload the app.'});
         const buffers=[];let size=0;
-        for await(const chunk of req) {size+=chunk.length;if(size>(isBeadsRequest ? 48_000 : 2_000_000)){respond(res,413,{error:'Update too large'});return;}buffers.push(chunk);}
+        for await(const chunk of req) {size+=chunk.length;if(size>(agentRoute ? 4096 : isBeadsRequest ? 48_000 : 2_000_000)){respond(res,413,{error:'Update too large'});return;}buffers.push(chunk);}
+        if (agentRoute) {
+          if (!workspaceAgent) return respond(res,404,{error:'Workspace agent review unavailable'});
+          const input = JSON.parse(Buffer.concat(buffers).toString());
+          try {
+            const action = agentRoute[1];
+            const result = action === 'claim' ? await workspaceAgent.claim(input.code) :
+              action === 'approve' ? await workspaceAgent.approve(input.reviewId,input.worker) :
+                await workspaceAgent.cancel(input.reviewId);
+            return respond(res,200,result);
+          } catch { return respond(res,409,{error:'Workspace review expired, changed, or was cancelled'}); }
+        }
         if (isBeadsRequest) {
           if (!promotion) return respond(res,404,{error:'Beads promotion is disabled on this host.'});
           const input = JSON.parse(Buffer.concat(buffers).toString());
@@ -156,7 +175,7 @@ export async function startHost({ live=false, group=null, beadsProject=null, wor
   });
   await new Promise((ok,fail)=>{server.once('error',fail); server.listen(port,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port;
-  return {room,url,mcpUrl:mcp?.url,bridgeToken,tokens,fixtureRepo:fixture?.path,async close(){server.closeAllConnections();await Promise.all([assistant && assistant.close(),new Promise(ok=>server.close(ok)),mcp && mcp.close()]);room.doc.destroy();await fixture?.cleanup();}};
+  return {room,url,mcpUrl:mcp?.url,bridgeToken,tokens,fixtureRepo:fixture?.path,async close(){server.closeAllConnections();await Promise.all([workspaceAgent && workspaceAgent.close(),assistant && assistant.close(),new Promise(ok=>server.close(ok)),mcp && mcp.close()]);room.doc.destroy();await fixture?.cleanup();}};
 }
 
 if(process.argv[1] && resolve(process.argv[1])===new URL(import.meta.url).pathname){
@@ -170,7 +189,7 @@ if(process.argv[1] && resolve(process.argv[1])===new URL(import.meta.url).pathna
     name:process.env.MOB_BEADS_NAME || process.env.MOB_BEADS_PREFIX,
     visibility:process.env.MOB_BEADS_VISIBILITY || 'unknown',
   } : null;
-  const host=await startHost({live,group,beadsProject,workspaceUrl:process.env.MOB_WORKSPACE_URL,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
+  const host=await startHost({live,group,beadsProject,workspaceUrl:process.env.MOB_WORKSPACE_URL,enableWorkspaceAgent:process.env.MOB_WORKSPACE_AGENT === '1',workspaceTestLoopback:process.env.MOB_WORKSPACE_TEST_LOOPBACK === '1',port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
   console.log(JSON.stringify({url:host.url,mcpUrl:host.mcpUrl,bridgeToken:host.bridgeToken,agentTokens:live ? undefined : host.tokens,fixtureRepo:host.fixtureRepo},null,2));
   const stop=async()=>{await host.close();process.exit(0);};process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }

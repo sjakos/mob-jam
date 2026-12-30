@@ -129,3 +129,6 @@ aside,.right,.toolbar,.work,.work td input {background:var(--paper);border-color
 @media (prefers-reduced-motion:reduce) {
   button,.topic-notebook button,[data-connect] {transition:none}
 }
+
+.workspace-agent-panel [hidden] {display:none}
+.workspace-agent-panel pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto}

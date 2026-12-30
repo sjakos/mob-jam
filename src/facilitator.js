@@ -37,21 +37,23 @@ const approval = z.object({
 export function facilitator(room, execute = runWorkers, research = researchPublic, requestedBy) {
   const controller = new AbortController();
   const jobs = new Set();
-  async function dispatch(target, tasks, object, image, query) {
+  async function dispatch(target, tasks, object, image, query, signal = controller.signal) {
     const tokens = Object.fromEntries(tasks.map(task => [task.agentId, randomUUID()]));
     const ids = new Set(tasks.map(task => task.id));
     const scoped = {
-      approvedImage() { return image?.split(',')[1]; },
+      approvedImage() { signal.throwIfAborted(); return image?.split(',')[1]; },
       snapshot() {
+        signal.throwIfAborted();
         const s = target.snapshot();
         return { ...s, invocations: s.invocations.filter(i => ids.has(i.id)), artifacts: s.artifacts.filter(a => ids.has(a.invocationId)) };
       },
       listAssignments(agent) { return tasks.filter(t => t.agentId === agent).map(task => ({
         ...task, status: scoped.snapshot().invocations.find(i => i.id === task.id)?.status,
       })); },
-      agentContext(agent) { return { agentId: agent, objects: [object], invocations: scoped.listAssignments(agent) }; },
+      agentContext(agent) { signal.throwIfAborted(); return { agentId: agent, objects: [object], invocations: scoped.listAssignments(agent) }; },
       createAgentView() { throw new Error('Review only'); },
       report(agent, update) {
+        signal.throwIfAborted();
         if (!tasks.some(t => t.agentId === agent && t.id === update.invocationId)) throw new Error('Outside review');
         if (update.status === 'completed') {
           const { kind, summary } = update.artifact ?? {};
@@ -63,19 +65,20 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
     };
     let gateway;
     try {
+      signal.throwIfAborted();
       if (query) {
         const task = tasks[0];
         target.report(task.agentId, { invocationId: task.id, status: 'running' });
-        const findings = await research(query, controller.signal);
+        const findings = await research(query, signal);
         target.report(task.agentId, { invocationId: task.id, status: 'completed', artifact: { kind: 'research', ...findings } });
         return;
       }
       gateway = await startMcpServer(scoped, { tokens });
-      await execute({ room: scoped, tokens, mcpUrl: gateway.url }, Object.keys(tokens), controller.signal);
+      await execute({ room: scoped, tokens, mcpUrl: gateway.url }, Object.keys(tokens), signal);
     } finally {
       await gateway?.close();
       for (const task of tasks) {
-        const current = scoped.snapshot().invocations.find(i => i.id === task.id);
+        const current = target.snapshot().invocations.find(i => i.id === task.id);
         if (['assigned','running'].includes(current?.status)) {
           target.report(task.agentId, { invocationId: task.id, status: 'failed' });
         }
@@ -93,15 +96,15 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
     return { id: data.id, tasks: tasks.map(t => t.id) };
   }
   return {
-    async privateAnswer(input) {
+    async privateAnswer(input, { signal, objective = 'Answer the final question in the private discussion. Be concise.' } = {}) {
       const { question, agent } = privateTurn.parse(input);
       // This temporary document has no connection to the shared room, peer or IndexedDB.
       const isolated = seedRoom(createRoom());
       const id = randomUUID();
       const tasks = isolated.publishProposal({ id, kind: 'question', focusId: 'object-brief', text: question,
-        agents: [agent], objective: 'Answer the final question in the private discussion. Be concise.' });
+        agents: [agent], objective });
       const object = isolated.snapshot().objects.find(o => o.id === 'proposal-' + id);
-      const job = dispatch(isolated, tasks, object);
+      const job = dispatch(isolated,tasks,object,undefined,undefined,signal ? AbortSignal.any([controller.signal,signal]) : controller.signal);
       jobs.add(job);
       try {
         await job;

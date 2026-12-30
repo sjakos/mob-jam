@@ -114,7 +114,7 @@ export class WorkspaceSso {
   }
 
   authorizeMember(workspaceId, principalId, evidence) {
-    return this.store.transaction(() => {
+    const check = () => {
       if (this.db.prepare('SELECT 1 FROM workspace_sso_disabled WHERE workspace_id = ? AND principal_id = ?').get(workspaceId, principalId)) return false
       const identity = evidence && this.db.prepare('SELECT 1 FROM identities WHERE issuer = ? AND subject = ? AND principal_id = ?')
         .get(typeof evidence.issuer === 'string' ? evidence.issuer : '', typeof evidence.subject === 'string' ? evidence.subject : '', principalId)
@@ -130,7 +130,8 @@ export class WorkspaceSso {
       this.db.prepare("INSERT INTO memberships VALUES (?, ?, ?, 'viewer', 'active')").run(randomUUID(), workspaceId, principalId)
       this.record(workspaceId, principalId, 'jit-viewer')
       return true
-    })
+    }
+    return this.db.isTransaction ? check() : this.store.transaction(check)
   }
 
   audit(actorId, workspaceId) {

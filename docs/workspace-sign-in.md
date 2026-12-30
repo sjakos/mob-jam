@@ -51,8 +51,24 @@ An owner can issue an invitation with `POST /api/workspaces/<workspaceId>/guests
 
 For an explicitly approved guest conversion, an owner submits `sessionId`, `principalId`, `role` and an optional list of selected record IDs in `selection` to `guests/conversion`. The intended signed-in guest account redeems the resulting token at `POST /api/guests/convert`. Conversion revokes the guest grant and returns the approved references. Copying document contents is a later step.
 
-Managed rooms carry microphone and screen media. Connect and explicitly enable each source. The Workspace room has no notebook or agent gateway endpoint. Keep Local collaboration and participant-owned agents in their own host session. Ambient facilitation and protected document sync are outside this room surface.
+Managed rooms carry microphone and screen media. Connect and explicitly enable each source. Workspace notes and tasks use the protected service described below. Participant-owned agents run through their own Local host. Ambient facilitation remains a Local capability.
 
 Direct rooms use server-mediated offer, answer and ICE exchange with a 20-second room lease. The shipped client checks the lease approximately once a second and closes media when its peer disappears or checks fail. Direct WebRTC has no server-controlled media path. Independently modified peers can retain a peer connection while both peers cooperate.
 
 LiveKit join and refresh require current Workspace admission. Connector-issued tokens last 30 seconds and grant room-scoped audio and screen media. Revocation denies refresh and the service removes the active participant. It also checks active managed rooms against current leases. A self-hosted LiveKit server can allow a previously issued or provider-refreshed token to reconnect before the next sweep. Sweeps default to two seconds while Workspace and LiveKit are reachable. Treat the interval as a polling target. A hard reconnect prohibition needs enforcement at the media ingress. See the [LiveKit token and revocation reference](https://docs.livekit.io/frontends/reference/tokens-grants/).
+
+## Protected notes and tasks
+
+Once admitted, open **Shared notes and tasks** on the media page. Workspace authorizes each read and write against the current room lease, membership and policy. An invited guest sees only the room named in the grant. Guests with `participate` can read it. Include `edit` explicitly on an invitation to allow writing. A Workspace member’s role still controls writes.
+
+Workspace stores revisions in SQLite. Changes are named operations with an expected revision and a retry ID. The server supplies authors and records acceptance from the assigned account or guest grant. A stale edit stays in the form so the participant can review the latest revision and retry. Local peer updates do not enter this store. On a temporary network interruption, unpublished text can be restored in the same tab after the same participant rejoins the same room. Signing out, closing the page or switching rooms clears the draft. The browser keeps no persistent Workspace notebook cache.
+
+Historical guest records keep the original guest identity. Do not infer a Workspace author from a Local alias. To bring in older Local work, explicitly review the text and create a new Workspace record. Keep the original author or reference in the reviewed text where useful. New ownership and approval must use a current Workspace participant. Guest conversion returns approved record references for deliberate follow-up without moving authorship automatically. Previously received copies, screenshots and exports remain outside revocation control.
+
+## Run an accepted action on your own agent
+
+On each participant’s Local host, set `MOB_WORKSPACE_URL` to the trusted Workspace origin and `MOB_WORKSPACE_AGENT=1`, then run `npm run facilitate` and connect the local gateway. Use separate hostnames for Workspace and Local. `MOB_WORKSPACE_TEST_LOOPBACK=1` also enables the Local connector to a literal loopback HTTP test origin.
+
+Assign a task to a current participant. They accept it in Workspace, select **Review Local proposal**, review the action and reveal its one-time code. Paste it into **Workspace agent** under **Connect** on their Local host. Review the exact task, source text when linked, and room scope. Choose Hermes or Codex and select **Approve and run**. Keep the code private and use it within two minutes.
+
+The connector rechecks the admitted owner, action and session before execution and while work runs. Leaving the room, signing out, losing authorization or changing the approved action stops further access and requests cancellation. Already disclosed provider context cannot be withdrawn. Results stay in the Local panel until the participant deliberately shares them. Workspace login and agent approval grant no Beads write permission. The independent Local promotion flow remains available for Local tasks.

@@ -1,3 +1,4 @@
+import { mountWorkspaceAgent } from './workspace-agent-panel.js';
 import { createHandoffs } from './handoff.js';
 import { mountHandoffPanel } from './handoff-panel.js';
 import { openBeadsPromotion } from './beads-promotion-ui.js';
@@ -173,6 +174,12 @@ if (config.enabled) {
   const ambient = mountAmbient($('ambient'), notebook, {people, propose:handoffs.propose});
   live = mountFacilitator(document.querySelector('.center'), { ...config, ambient });
 }
+if (config.workspaceAgent) {
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  $('connections').append(panel);
+  mountWorkspaceAgent(panel);
+}
 const voice = mountVoice($('voice-panel'), { getPeer: () => peer, group, configured: config.configured, live });
 if (group) {
   $('offer').closest('.panel').remove();
@@ -224,7 +231,10 @@ if (group) {
   $('disconnect').onclick=safe(()=>peer?.close());
 }
 $('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:group ? location.origin : $('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
-$('bridge-stop').onclick=safe(()=>stopBridge?.());
+$('bridge-stop').onclick=safe(() => {
+  window.dispatchEvent(new Event('mob:bridge-stopping'));
+  stopBridge?.();
+});
 room.subscribe(render);render();
 
 // A read on the same store waits behind y-indexeddb's queued writes.

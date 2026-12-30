@@ -18,13 +18,18 @@
     const response = await fetch(path, { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
       body: JSON.stringify(body) })
-    if (!response.ok) throw new Error('Request failed')
+    if (!response.ok) {
+      const error = new Error('Request failed')
+      error.status = response.status
+      throw error
+    }
     return response.json()
   }
-  function stop(message = 'Left room') {
+  function stop(message = 'Left room', preserveDraft = false) {
     const s = current
     ++epoch
     current = null
+    if (s) window.dispatchEvent(new CustomEvent('mob:workspace-room', {detail:preserveDraft ? {offline:true} : null}))
     if (s) {
       clearTimeout(s.timer)
       for (const track of [s.mic, s.screen]) track?.stop()
@@ -36,7 +41,9 @@
     controls()
     say(message)
   }
-  function failed(s) { if (current === s) stop('Connection ended. Join again to continue.') }
+  function failed(s, preserveDraft = false) {
+    if (current === s) stop('Connection ended. Join again to continue.',preserveDraft)
+  }
   function send(s, to, type, data) {
     if (current !== s) return Promise.resolve()
     return post(s.base + '/signal', { leaseId: s.lease, message: { to, type, data } })
@@ -119,7 +126,9 @@
         await enqueue(s, result.messages || [])
       }
       if (current === s) s.timer = setTimeout(() => poll(s), 1000)
-    } catch { failed(s) }
+    } catch (error) {
+      failed(s,!error.status || error.status >= 500)
+    }
   }
   form.addEventListener('submit', async event => {
     event.preventDefault()
@@ -169,6 +178,7 @@
         }
       }
       if (current !== s) return
+      window.dispatchEvent(new CustomEvent('mob:workspace-room', {detail:{base:s.base,leaseId:s.lease}}))
       say('Connected')
       controls()
       s.timer = setTimeout(() => poll(s), 1000)
