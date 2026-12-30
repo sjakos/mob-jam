@@ -8,7 +8,10 @@ const challenge = verifier => createHash('sha256').update(verifier).digest('base
 // A synthetic, loopback-only OIDC provider for integration tests.
 export async function startWorkspaceIdp({
   subject = 'synthetic-alex', name = 'Alex Example', email = 'alex@example.test',
+  tenant = 'tenant-a', emailVerified = true,
 } = {}) {
+  const defaults = { subject, name, email, tenant, emailVerified };
+  let identity = { ...defaults };
   const clientId = 'workspace-test-client', clientSecret = random();
   const codes = new Map();
   let issuer, fault = null, key, kid, tokenPause;
@@ -49,7 +52,7 @@ export async function startWorkspaceIdp({
             !p.get('scope')?.split(' ').includes('openid') || p.get('code_challenge_method') !== 'S256' ||
             !/^[A-Za-z0-9_-]{43}$/.test(p.get('code_challenge') || '') || !p.get('nonce') || !p.get('state')) return invalid();
         const code = random();
-        codes.set(code, { redirect: redirect.href, challenge: p.get('code_challenge'), nonce: p.get('nonce'), expires: Date.now() + 60000 });
+        codes.set(code, { redirect: redirect.href, challenge: p.get('code_challenge'), nonce: p.get('nonce'), expires: Date.now() + 60000, identity: { ...identity } });
         redirect.searchParams.set('code', code);
         redirect.searchParams.set('state', p.get('state'));
         redirect.searchParams.set('iss', issuer);
@@ -88,7 +91,8 @@ export async function startWorkspaceIdp({
         const claims = {
           iss: fault === 'issuer' ? issuer + '/wrong' : issuer,
           aud: fault === 'audience' ? 'other-client' : clientId,
-          sub: subject, name, email, email_verified: true, iat: time, exp: time + 300,
+          sub: entry.identity.subject, name: entry.identity.name, email: entry.identity.email,
+          email_verified: entry.identity.emailVerified, tid: entry.identity.tenant, iat: time, exp: time + 300,
           nonce: fault === 'nonce' ? random() : entry.nonce,
         };
         const unsigned = encode({ alg: 'RS256', kid, typ: 'JWT' }) + '.' + encode(claims);
@@ -105,6 +109,9 @@ export async function startWorkspaceIdp({
   issuer = 'http://127.0.0.1:' + server.address().port;
   return {
     issuer, clientId, clientSecret, rotateKey,
+    setIdentity(value) {
+      identity = { ...defaults, ...value };
+    },
     pauseTokenExchange() {
       if (tokenPause) throw new Error('Token exchange already paused');
       let enter, resume;

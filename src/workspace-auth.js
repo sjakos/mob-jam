@@ -14,14 +14,15 @@ function cookieValue(req, name) {
 }
 
 export async function createWorkspaceAuth({
-  publicUrl, issuer, clientId, clientSecret, store, testLoopback = false,
+  publicUrl, issuer, clientId, clientSecret, store, testLoopback = false, tenantClaim = 'tid',
   now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000,
 }) {
   const base = new URL(publicUrl)
   const provider = new URL(issuer)
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/'
     || provider.username || provider.password || provider.search || provider.hash
-    || !clientId || !store || !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs <= 0) {
+    || !clientId || !store || typeof tenantClaim !== 'string' || !tenantClaim.length || tenantClaim.length > 4096
+    || !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs <= 0) {
     throw new Error('Invalid Workspace authentication configuration')
   }
   const insecure = base.protocol === 'http:' || provider.protocol === 'http:'
@@ -74,11 +75,16 @@ export async function createWorkspaceAuth({
   function revoke(principalId) {
     for (const [key, value] of sessions) if (value.principalId === principalId) sessions.delete(key)
   }
-  function principal(req) {
+  function sessionFor(req) {
     prune()
     const value = cookieValue(req, sessionCookie)
     if (!value) return undefined
-    return sessions.get(digest(value))?.principalId
+    return sessions.get(digest(value))
+  }
+  function principal(req) { return sessionFor(req)?.principalId }
+  function evidence(req) {
+    const value = sessionFor(req)?.evidence
+    return value ? { ...value } : undefined
   }
   function finish(res, status, text) {
     res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -147,12 +153,17 @@ export async function createWorkspaceAuth({
         // exchange is in flight. Never create a session for an invalidated flow.
         if (flows.get(key) !== flow || flow.expiresAt <= now()) throw new Error('Invalid login')
         const claims = tokens.claims()
-        if (!claims || claims.iss !== issuer || typeof claims.sub !== 'string' || !claims.sub
+        if (!claims || claims.iss !== issuer || typeof claims.iss !== 'string' || claims.iss.length > 4096
+          || typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 4096
           || !(Array.isArray(claims.aud) ? claims.aud.includes(clientId) : claims.aud === clientId)
           || (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== clientId)) {
           throw new Error('Invalid identity')
         }
         const label = value => typeof value === 'string' && value.length && value.length <= 4096 ? value : null
+        const identityEvidence = {
+          issuer: claims.iss, subject: claims.sub, tenant: label(claims[tenantClaim]),
+          email: label(claims.email), emailVerified: typeof claims.email_verified === 'boolean' ? claims.email_verified : null,
+        }
         const account = store.authenticate({
           issuer: claims.iss, subject: claims.sub, name: label(claims.name), email: label(claims.email),
         })
@@ -160,7 +171,7 @@ export async function createWorkspaceAuth({
         setCookie(res, flowCookie, '', 0)
         clearSession(req, res)
         const session = random()
-        sessions.set(digest(session), { principalId: account.id, expiresAt: now() + sessionTtlMs })
+        sessions.set(digest(session), { principalId: account.id, evidence: identityEvidence, expiresAt: now() + sessionTtlMs })
         setCookie(res, sessionCookie, session, Math.floor(sessionTtlMs / 1000))
         redirect(res, base.href)
       }
@@ -173,5 +184,5 @@ export async function createWorkspaceAuth({
     }
     return true
   }
-  return { handle, principal, revoke, authorizationOrigin: new URL(config.serverMetadata().authorization_endpoint).origin }
+  return { handle, principal, evidence, revoke, authorizationOrigin: new URL(config.serverMetadata().authorization_endpoint).origin }
 }

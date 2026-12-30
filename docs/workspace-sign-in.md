@@ -28,3 +28,31 @@ Run `node --test tests/workspace-store.test.js tests/workspace-auth.test.js` and
 The HTTP test mode requires `MOB_WORKSPACE_TEST_LOOPBACK=1` and loopback endpoints. In the browser test, Local uses `localhost` and Workspace uses `127.0.0.1` to exercise the cookie boundary.
 
 Membership mutations go through the Workspace service. Admin endpoints use an authenticated same-origin JSON POST to `/api/workspaces/<id>/invite`, `/role`, `/remove` or `/transfer`. Pass `role` to issue an invitation, with optional `targetId` for a specific principal. Role changes take `principalId` and `role`. Removal and transfer take `principalId`. Account linking stays internal until a browser flow can obtain fresh validated proof from both identities.
+
+## Team policy and guest access
+
+Workspace accepts an OIDC provider or an enterprise SAML broker that exposes OIDC. Configure the broker to map the upstream tenant into a signed ID-token claim. Set `MOB_OIDC_TENANT_CLAIM` on Workspace to select that claim. The default is `tid`. A broker with unverified or absent tenant claims cannot satisfy an enforced team policy. The integrated tests use a synthetic OIDC provider with two tenants. A real SAML assertion through a broker still needs verification.
+
+Workspace owners use authenticated, same-origin JSON requests to manage team policy. The policy base path is `/api/workspaces/<workspaceId>/sso/`.
+
+| Operation | JSON body |
+| --- | --- |
+| `stage` | `issuer`, `tenant`, `domains`, `jit`, `allowGuests` |
+| `enforce`, `policy`, `audit`, `rollback` | Empty object |
+| `disable` | `principalId`, `disabled` |
+
+Staging retains the active policy. Activation requires the current owner to sign in through the staged issuer and tenant. Automatic enrollment is off by default. Enable it explicitly for approved domains with signed provider email verification. Automatically enrolled members start as viewers. Guests require a separate opt-in. Rollback and changes are audited. When a directory membership changes, remove or disable the Workspace membership and revoke the Workspace session when ending all access is appropriate. Directory synchronization is outside this implementation.
+
+## Managed media rooms
+
+Create a room with a same-origin JSON POST to `/api/workspaces/<workspaceId>/rooms` containing `name` and `transport` (`direct` or `livekit`). For LiveKit, set `MOB_WORKSPACE_LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the Workspace server. Use a bare WSS endpoint. HTTP and WS loopback are available in explicit test mode.
+
+An owner can issue an invitation with `POST /api/workspaces/<workspaceId>/guests/invite` and `roomId` and `alias`. Share the token privately. The recipient opens **Join a managed media room** and enters the token. A signed-in member can instead enter the workspace and room IDs. The invite is single-use and establishes a room-scoped guest cookie for rejoin. A guest cannot read Workspace membership or history. `guests/revoke` takes `sessionId`. `guests/revoke-invite` takes the unredeemed token.
+
+For an explicitly approved guest conversion, an owner submits `sessionId`, `principalId`, `role` and an optional list of selected record IDs in `selection` to `guests/conversion`. The intended signed-in guest account redeems the resulting token at `POST /api/guests/convert`. Conversion revokes the guest grant and returns the approved references. Copying document contents is a later step.
+
+Managed rooms carry microphone and screen media. Connect and explicitly enable each source. The Workspace room has no notebook or agent gateway endpoint. Keep Local collaboration and participant-owned agents in their own host session. Ambient facilitation and protected document sync are outside this room surface.
+
+Direct rooms use server-mediated offer, answer and ICE exchange with a 20-second room lease. The shipped client checks the lease approximately once a second and closes media when its peer disappears or checks fail. Direct WebRTC has no server-controlled media path. Independently modified peers can retain a peer connection while both peers cooperate.
+
+LiveKit join and refresh require current Workspace admission. Connector-issued tokens last 30 seconds and grant room-scoped audio and screen media. Revocation denies refresh and the service removes the active participant. It also checks active managed rooms against current leases. A self-hosted LiveKit server can allow a previously issued or provider-refreshed token to reconnect before the next sweep. Sweeps default to two seconds while Workspace and LiveKit are reachable. Treat the interval as a polling target. A hard reconnect prohibition needs enforcement at the media ingress. See the [LiveKit token and revocation reference](https://docs.livekit.io/frontends/reference/tokens-grants/).
