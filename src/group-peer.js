@@ -6,6 +6,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const PRESENCE_TOPIC = 'mob-stage-presence-v1';
 const VOICE_TOPIC = 'mob-stage-voice-v1';
+const HANDOFF_TOPIC = 'mob-stage-handoff-v1';
 
 function tokenMatches(token, roomName, identity) {
   try {
@@ -31,10 +32,14 @@ function validVoice(m) {
   return !!m && typeof m === 'object' && !Array.isArray(m);
 }
 
+function validHandoff(m) {
+  return !!m && typeof m === 'object' && !Array.isArray(m);
+}
+
 export function createGroupPeer(doc, {
   url, room: roomName, identity, onStatus = () => {}, onVideo = () => {},
   onPresence = () => {}, onRoster = () => {}, onError = () => {},
-  onVoice = () => {}, onAudio = () => {}, onLocalAudio = () => {},
+  onVoice = () => {}, onAudio = () => {}, onLocalAudio = () => {}, onHandoff = () => {},
 }) {
   const room = new Room({ adaptiveStream: false, dynacast: false });
   let closed = false, verified = false, joining = false, reconnectingNow = false, cleanup, selected = null;
@@ -140,6 +145,14 @@ export function createGroupPeer(doc, {
   });
   room.on(RoomEvent.TrackSubscriptionFailed, () => { safeError(); });
   room.on(RoomEvent.DataReceived, (data, p, _kind, topic) => {
+    if (topic === HANDOFF_TOPIC) {
+      if (!verified || closed || reconnectingNow || !currentParticipant(p) || data.length > 4096) return;
+      try {
+        const message = JSON.parse(decoder.decode(data));
+        if (validHandoff(message)) onHandoff(p.identity, message);
+      } catch { /* Ignore malformed handoff data. */ }
+      return;
+    }
     if (verified && !closed && !reconnectingNow && currentParticipant(p) && topic === VOICE_TOPIC && data.length <= 4096) {
       try {
         const message = JSON.parse(decoder.decode(data));
@@ -266,6 +279,18 @@ export function createGroupPeer(doc, {
     void room.localParticipant.publishData(data, { reliable: true, topic: VOICE_TOPIC }).catch(safeError);
     return true;
   }
+  function sendHandoff(transportId, message) {
+    if (!verified || closed || reconnectingNow || typeof transportId !== 'string' ||
+      !currentParticipant(room.remoteParticipants.get(transportId)) || !validHandoff(message)) return false;
+    try {
+      const data = encoder.encode(JSON.stringify(message));
+      if (data.length > 4096) return false;
+      void room.localParticipant.publishData(data, {
+        reliable: true, topic: HANDOFF_TOPIC, destinationIdentities: [transportId],
+      }).catch(safeError);
+      return true;
+    } catch { return false; }
+  }
   function select(value) {
     if (closed || !verified || typeof value !== 'string') return;
     if (value && !room.remoteParticipants.has(value)) return;
@@ -281,5 +306,5 @@ export function createGroupPeer(doc, {
     void room.disconnect().catch(() => {});
     onStatus('Disconnected');
   }
-  return { join, close, setVideo, setAudio, sendPresence, sendVoice, select };
+  return { join, close, setVideo, setAudio, sendPresence, sendVoice, sendHandoff, select };
 }

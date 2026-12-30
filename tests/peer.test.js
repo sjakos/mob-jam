@@ -23,16 +23,23 @@ test('video transceiver and ephemeral presence share the manual connection', asy
   const original = globalThis.RTCPeerConnection;
   globalThis.RTCPeerConnection = Connection;
   const doc = new Y.Doc();
-  const videos = [], presence = [], audio = [], voice = [];
-  const peer = createPeer(doc, () => {}, { onVideo: v => videos.push(v), onPresence: p => presence.push(p), onAudio: (...args) => audio.push(args), onVoice: (...args) => voice.push(args) });
+  const videos = [], presence = [], audio = [], voice = [], handoffs = [];
+  const peer = createPeer(doc, () => {}, { onVideo: v => videos.push(v), onPresence: p => presence.push(p), onAudio: (...args) => audio.push(args), onVoice: (...args) => voice.push(args), onHandoff: (...args) => handoffs.push(args) });
   try {
     assert.equal(peer.sendPresence({ pointer: 1 }), false);
     assert.equal(peer.sendVoice({ type: 'offer' }), false);
+    assert.equal(peer.sendHandoff('peer', { type: 'request' }), false);
     await peer.offer();
     const pc = connections[0];
     assert.equal(pc.transceivers[0].direction, 'sendrecv');
     assert.equal(pc.transceivers[1].direction, 'sendrecv');
     pc.dc.onopen();
+    assert.equal(peer.sendHandoff('someone-else', { type: 'request' }), false);
+    assert.equal(peer.sendHandoff('peer', { text: 'é'.repeat(4096) }), false);
+    assert.equal(peer.sendHandoff('peer', { type: 'request' }), true);
+    assert.deepEqual(pc.dc.sent.at(-1), { kind: 'handoff', message: { type: 'request' } });
+    pc.dc.onmessage({ data: JSON.stringify({ kind: 'handoff', message: { author: 'forged' } }) });
+    assert.deepEqual(handoffs, [['peer', { author: 'forged' }]]);
     const mic = { kind: 'audio' };
     await peer.setAudio(mic);
     assert.equal(pc.transceivers[1].sender.track, mic);
@@ -71,6 +78,7 @@ test('video transceiver and ephemeral presence share the manual connection', asy
     assert.deepEqual(audio.at(-1).slice(0, 2), ['peer', null]);
     assert.equal(peer.sendVoice({ type: 'offer' }), false);
     assert.equal(peer.sendPresence({ pointer: 2 }), false);
+    assert.equal(peer.sendHandoff('peer', { type: 'request' }), false);
     const answerer = createPeer(doc);
     try {
       await answerer.setVideo(track);

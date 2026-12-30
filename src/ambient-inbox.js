@@ -7,7 +7,7 @@ const titles = {
 const workers = { 'agent-alpha': 'Hermes', 'agent-beta': 'Codex' };
 const limit = 6;
 
-export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) {
+export function mountInbox(container, { onManual, onOpen, onApprove, onClear, people = () => [] }) {
   const root = document.createElement('details');
   root.className = 'ambient-inbox';
   root.dataset.ambientInbox = '';
@@ -88,6 +88,31 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
       (cue.mode ? ' · ' + (workers[cue.agent] || 'Worker') + ' review' : '');
     const edit = el('[data-ambient-text]');
     edit.value = cue.text;
+    let recipient;
+    if (cue.addressee) {
+      el('[data-ambient-topic]').textContent = 'Private proposal · ' + (cue.addressee.worker || 'Worker') + ' review';
+      const label = document.createElement('label');
+      label.textContent = 'Recipient';
+      recipient = document.createElement('select');
+      recipient.dataset.ambientRecipient = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Choose recipient';
+      recipient.append(placeholder);
+      const roster = people();
+      for (const person of roster) {
+        if (!person?.participantId) continue;
+        const option = document.createElement('option');
+        option.value = person.participantId;
+        const matches = roster.filter(candidate => candidate.label.toLowerCase() === person.label.toLowerCase());
+        const discriminator = matches.length > 1 ? ' · ' + (matches.indexOf(person) + 1) : '';
+        option.textContent = (person.label || 'Participant') + discriminator + (person.local ? ' (you)' : '');
+        recipient.append(option);
+      }
+      recipient.value = cue.addressee.targetId || '';
+      label.append(recipient);
+      edit.parentElement.before(label);
+    }
     if (earlier) {
       const context = document.createElement('p');
       context.dataset.ambientContext = '';
@@ -97,7 +122,7 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
       setTimeout(() => { context.textContent = ''; context.remove(); }, 15000);
     }
     const related = el('[data-ambient-related]');
-    const matches = Array.isArray(cue.related) ? cue.related : [];
+    const matches = !cue.addressee && Array.isArray(cue.related) ? cue.related : [];
     let selected;
     for (const match of matches) {
       if (!match?.note?.id) continue;
@@ -133,13 +158,14 @@ export function mountInbox(container, { onManual, onOpen, onApprove, onClear }) 
     }
     el('[data-ambient-dismiss]').onclick = () => { card.remove(); refresh(); };
     const approve = el('[data-ambient-approve]');
-    approve.textContent = cue.mode ? 'Share and review assignment' : 'Share to topic';
+    approve.textContent = cue.addressee ? 'Send private proposal' : cue.mode ? 'Share and review assignment' : 'Share to topic';
     approve.onclick = () => {
       const value = edit.value.trim();
       const error = el('[data-ambient-error]');
       if (!value) { error.textContent = 'Enter text before sharing.'; return; }
+      if (recipient && !recipient.value) { error.textContent = 'Choose a recipient before sending.'; return; }
       try {
-        const result = onApprove?.({ ...cue, text: value, relatedId: selected });
+        const result = onApprove?.({ ...cue, text: value, relatedId: selected, targetId: recipient?.value });
         if (result === false) { error.textContent = 'Unable to share. Review the topic and try again.'; return; }
         card.remove();
         refresh();

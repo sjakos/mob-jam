@@ -227,6 +227,38 @@ test('three independent hosts share a stage and use their own scoped workers', {
   await c.waitForSelector('.nb-note:has-text("Later finding")');
   await join(0);
   await a.waitForSelector('.nb-note:has-text("Later finding")');
+  // Shared tracking remains usable without a worker or a configured Beads destination.
+  await a.selectOption('[data-nb-label]','Action');
+  await add(a,'Track the invitation follow-up');
+  for (const p of pages) {
+    await p.click('#tasks > summary');
+    await p.locator('[data-task-list] details').filter({hasText:'Track the invitation follow-up'}).locator('summary').click();
+  }
+  const task = p => p.locator('[data-task-list] details').filter({hasText:'Track the invitation follow-up'});
+  await task(a).getByRole('button',{name:'Choose owner'}).click();
+  const owner = task(a).locator('select');
+  const options = await owner.locator('option').allTextContents();
+  assert.ok(options.some(label => label.includes('bravo')));
+  await owner.selectOption({label:options.find(label => label.includes('bravo'))});
+  await task(a).getByRole('button',{name:'Apply'}).click();
+  await task(b).getByRole('button',{name:'Accept',exact:true}).click();
+  await task(b).getByRole('button',{name:'Start or resume'}).click();
+  await task(b).getByRole('button',{name:'Ready for review'}).click();
+  await task(c).getByRole('button',{name:'Resolve',exact:true}).click();
+  await until(() => hosts.every(h => h.room.work.list().some(w => w.status === 'resolved')));
+  assert.equal(jobs.length,4);
+  await a.waitForSelector('.people-chip:has-text("bravo")');
+  await b.waitForSelector('.people-chip:has-text("alpha")');
+  await a.click('[data-ambient-inbox] summary');
+  await a.fill('[data-ambient-manual] textarea', 'bravo, ask your Codex to explore alternatives.');
+  await a.click('[data-ambient-detect]');
+  await a.click('[data-ambient-approve]');
+  await b.waitForSelector('#handoffs .handoff-card');
+  assert.ok(await a.isHidden('#handoffs'));
+  assert.ok(await c.isHidden('#handoffs'));
+  await b.click('#handoffs [data-decline]');
+  assert.equal(jobs.length,4);
+  for (const p of pages) assert.equal(await task(p).getByRole('button',{name:'Promote to Beads'}).count(),0);
   for (const host of hosts) {
     const data = JSON.stringify(host.room.doc.toJSON());
     for (const local of hosts) assert.ok(!data.includes(local.bridgeToken));

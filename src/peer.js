@@ -2,8 +2,11 @@ import * as Y from 'yjs';
 import { createMicrophoneBindings } from './microphone-bindings.js';
 
 // Manual signaling: only the explicitly chosen peer receives the SDP. No signaling service or STUN by default.
-export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {}, onAudio = () => {}, onLocalAudio = () => {}, onVoice = () => {} } = {}) {
+export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPresence = () => {}, onAudio = () => {}, onLocalAudio = () => {}, onVoice = () => {}, onHandoff = () => {} } = {}) {
   const pc = new RTCPeerConnection({ iceServers: [] });
+  const validHandoff = message => !!message && typeof message === 'object' && !Array.isArray(message);
+  const handoffConnected = () => !closed && channel?.readyState === 'open' &&
+    (!pc.connectionState || pc.connectionState === 'connected');
   let channel, closed = false, updating = false;
   let videoTransceiver, localVideo = null, remoteVideo = null, remoteActive = false, displayedVideo = null;
   let videoOperations = Promise.resolve();
@@ -111,6 +114,10 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
           if (typeof m.active !== 'boolean') throw new Error('Invalid audio state');
           remoteAudioActive = m.active; displayAudio(); return;
         }
+        if (m.kind === 'handoff') {
+          if (handoffConnected() && new TextEncoder().encode(data).length <= 4096 && validHandoff(m.message)) onHandoff('peer', m.message);
+          return;
+        }
         if (m.kind === 'voice') {
           if (data.length > 4096 || !m.message || typeof m.message !== 'object' || Array.isArray(m.message)) throw new Error('Invalid voice message');
           onVoice('peer', m.message); return;
@@ -163,6 +170,15 @@ export function createPeer(doc, onStatus = () => {}, { onVideo = () => {}, onPre
     async accept(answer) { await pc.setRemoteDescription(read(answer,'answer')); },
     setVideo,
     setAudio,
+    sendHandoff(transportId, message) {
+      if (transportId !== 'peer' || !handoffConnected() || !validHandoff(message)) return false;
+      try {
+        const data = JSON.stringify({ kind: 'handoff', message });
+        if (new TextEncoder().encode(data).length > 4096) return false;
+        channel.send(data);
+        return true;
+      } catch { return false; }
+    },
     sendVoice(message) {
       if (closed || !message || typeof message !== 'object' || Array.isArray(message)) return false;
       let encoded;

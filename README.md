@@ -92,6 +92,12 @@ To [invite the ambient facilitator](docs/facilitator.md#room-conversations), one
 
 Open the **Suggestion inbox** below the stage in `npm run facilitate`. Try “Document the invitation retry policy” or “What if we tried a second confirmation?” The inbox works with typed cues and optional live human captions. [Review the privacy and assignment flow](docs/facilitator.md#ambient-suggestions).
 
+### Hand off an agent proposal
+
+In a connected room, use **Check text** in the Suggestion inbox with a request such as “Sam, ask your Codex to explore alternatives.” Review the text and choose the intended recipient before sending. A unique explicit name can suggest a recipient. Mixed captions and first-person language leave the speaker unknown.
+
+Only the selected participant receives the private proposal. They can edit, decline or add the request as a shared Action and review their own agents. **Send selection** runs the chosen worker through their own local gateway. Requests expire after two minutes and pending approvals end when the session is interrupted.
+
 ## Facilitate a walkthrough
 
 Run `npm run build` and `npm run facilitate` for the [opt-in GPT-Live facilitator](docs/facilitator.md). Review private drafts before publishing or requesting Hermes and Codex reviews. Set `OPENAI_API_KEY` on the host to send microphone and screen context to GPT-Live. Manual drafts work without it.

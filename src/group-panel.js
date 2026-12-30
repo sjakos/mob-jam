@@ -1,6 +1,6 @@
 import './group-panel.css';
 
-export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence, onMicrophone = () => {}, onLocalMicrophone = () => {}, onMicrophoneClear = () => {} }) {
+export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence, onMicrophone = () => {}, onLocalMicrophone = () => {}, onMicrophoneClear = () => {}, onHandoff = () => {}, onHandoffClear = () => {} }) {
   container.innerHTML = `
     <div class="row group-heading"><span class="group-light"></span><strong data-room></strong>
       <span data-size></span><small data-server></small><span class="spacer"></span><button type="button" data-leave hidden>Leave room</button></div>
@@ -42,6 +42,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, 
     find('leave').hidden = off;
     find('members').hidden = !joined;
     if (!joined) find('size').textContent = '';
+    if (text !== "Connected") onHandoffClear();
     voice.status(text);
     presence?.status(text);
     stage.onStatus(text);
@@ -79,6 +80,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, 
         },
         onRoster(peers, selected) { if (current === attempt) roster(peers, selected); },
         onVoice(id, message) { if (current === attempt) voice.receive(id, message); },
+        onHandoff(id, message) { if (current === attempt) onHandoff(id, message); },
         onAudio(id, track, generation) {
           if (current !== attempt) return;
           voice.audio(id, track);

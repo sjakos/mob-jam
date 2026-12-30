@@ -1,3 +1,5 @@
+import { createHandoffs } from './handoff.js';
+import { mountHandoffPanel } from './handoff-panel.js';
 import { openBeadsPromotion } from './beads-promotion-ui.js';
 import { createRoomMicrophones } from './room-microphones.js';
 import { mountWorkPanel } from './work-panel.js';
@@ -58,6 +60,7 @@ app.innerHTML=`
   </div>
   <div class="broadcast"><section id="voice-panel" hidden></section><div id="stage"></div><div id="ambient"></div><div id="private"></div><div id="previews"></div></div>
   <div id="rail">
+    <section id="handoffs" aria-label="Private agent requests" hidden></section>
     <section id="inspector" hidden aria-label="Shared detail"></section>
     <div id="agent-activity"></div>
     <details id="tasks"></details>
@@ -93,6 +96,9 @@ mountPreviews($('previews'), { room, notebook });
 
 const microphones = createRoomMicrophones();
 const presence = createPresence({ group, getPeer: () => peer, notebook, change: updateRoom });
+const people = () => presence.people();
+const handoffs = createHandoffs({people, send:(target,message) => peer?.sendHandoff(target,message), change:() => updateHandoffs()});
+const updateHandoffs = mountHandoffPanel($('handoffs'), {handoffs, notebook, people});
 const inspector = mountInspector($('inspector'), { notebook, shell, feed: $('agent-activity') });
 const updatePeople = mountPeople($('people'), { inspect: inspector.inspect, setTopicSharing: presence.setTopicSharing });
 const updateFeed = mountFeed($('agent-activity'), { inspect: inspector.inspect });
@@ -113,6 +119,7 @@ function updateRoom(snapshot = room.snapshot()) {
   presence.setActiveRuns(activity.active.map(e => e.runId));
   currentActivity = activity;
   updatePeople(people, activity);
+  updateHandoffs();
   updateFeed(people, activity);
   updateWork(people, activity);
   inspector.update(people, activity);
@@ -151,7 +158,7 @@ $('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=
 let live;
 if (config.enabled) {
   mountPrivateThread($('private'), notebook);
-  const ambient = mountAmbient($('ambient'), notebook);
+  const ambient = mountAmbient($('ambient'), notebook, {people, propose:handoffs.propose});
   live = mountFacilitator(document.querySelector('.center'), { ...config, ambient });
 }
 const voice = mountVoice($('voice-panel'), { getPeer: () => peer, group, configured: config.configured, live });
@@ -165,7 +172,7 @@ if (group) {
   const panel = document.createElement('section');
   panel.id = 'group-panel';
   $('voice-panel').before(panel);
-  mountGroupPanel(panel, {voice, presence, onMicrophone:microphones.audio, onLocalMicrophone:microphones.localAudio, onMicrophoneClear:microphones.clear, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
+  mountGroupPanel(panel, {voice, presence, onHandoff:handoffs.receive, onHandoffClear:handoffs.clear, onMicrophone:microphones.audio, onLocalMicrophone:microphones.localAudio, onMicrophoneClear:microphones.clear, group, doc:room.doc, stage, setPeer: next => { peer = next; }});
 } else {
   function newPeer() {
     $('outgoing').value = '';
@@ -175,9 +182,11 @@ if (group) {
       $('peer-status').textContent = $('peer-pill').textContent = text;
       presence.status(text);
       if (text === 'Connected') presence.roster([{identity:'peer'}]);
+      if (text !== 'Connected') handoffs.clear();
       voice.status(text);
       stage.onStatus(text);
     }, {
+      onHandoff: (id,message) => { if (peer === connection) handoffs.receive(id,message); },
       onVoice: (id,m) => { if (peer === connection) voice.receive(id,m); },
       onAudio(id, track, generation) {
         if (peer !== connection) return;

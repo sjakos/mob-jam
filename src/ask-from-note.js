@@ -1,7 +1,7 @@
 import { gatewayHeaders } from './gateway-headers.js';
 import { contextText, objectives } from './note-context.js';
 
-export function askFromNote(note, notes, suggestion) {
+export function askFromNote(note, notes, suggestion, {requestId, isCurrent = () => true, onSent = () => {}} = {}) {
   const dialog = document.createElement('dialog');
   dialog.id = 'ask-note';
   dialog.innerHTML = `
@@ -64,7 +64,7 @@ export function askFromNote(note, notes, suggestion) {
     submit.textContent = research ? 'Search publicly with Codex' : 'Send selection';
     message.textContent = '';
   };
-  const id = crypto.randomUUID();
+  const id = requestId || crypto.randomUUID();
   form.onchange = refresh;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -81,6 +81,11 @@ export function askFromNote(note, notes, suggestion) {
     if (selected.length > 8 || text.length > 12000) { message.textContent = 'Choose up to eight notes totaling 12,000 characters.'; return; }
     const body = { id, mode: mode(), noteId: note.id, agents, noteIds: selected.map(n => n.id), text };
     if (!research && form.elements.frame.checked) body.image = note.image;
+    if (submit.disabled) return;
+    if (!isCurrent()) {
+      message.textContent = 'This request expired or its source changed. Ask for a fresh review.';
+      return;
+    }
     submit.disabled = true;
     try {
       const result = await fetch('/notes/ask', {
@@ -92,6 +97,7 @@ export function askFromNote(note, notes, suggestion) {
         return;
       }
       document.dispatchEvent(new CustomEvent('mob:dispatched', { detail: (await result.json()).tasks }));
+      onSent();
       dialog.close();
     } catch { message.textContent = 'Unable to confirm dispatch. Check activity before retrying.'; }
     finally { submit.disabled = false; }
