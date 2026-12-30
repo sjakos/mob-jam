@@ -29,6 +29,8 @@ bd ready --parent mob-nco --exclude-type epic
 
 The [research notes](docs/research.md) explain the candidate technologies. Use [AGENTS.md](AGENTS.md) for claims, dependencies, project memory and handoff.
 
+For optional team sign-in and membership administration, see [Workspace sign-in](docs/workspace-sign-in.md). The Local session above needs no Workspace service.
+
 ## Sync the project and Beads
 
 [Mob Jam](https://github.com/sjakos/mob-jam) uses SHA-256 Git objects. Set `GIT_DEFAULT_HASH=sha256` on the first Beads operation that initializes a Git remote cache. This lets the embedded Dolt client create a compatible repository. The source lives on `main`. Beads uses the same repository's separate `refs/dolt/data` ref. Leave the Dolt-managed `__dolt_remote_info__` branch intact.

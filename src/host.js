@@ -8,6 +8,7 @@ import { createFixtureRepo } from './fixture-repo.js';
 import { startMcpServer } from './mcp-server.js';
 import { facilitator } from './facilitator.js';
 import { createLiveSession } from './live-session.js';
+import { workspaceDestination } from './local-identity.js';
 import { createBeadsPreview } from './beads-preview.js';
 import { createBeadsConnector, promotionIdentity } from './beads-connector.js';
 
@@ -31,7 +32,7 @@ export function groupConfig({ url, room, identity }) {
   return {url:endpoint.origin,room,identity};
 }
 
-export async function startHost({ live=false, group=null, beadsProject=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
+export async function startHost({ live=false, group=null, beadsProject=null, workspaceUrl=null, port=0, mcpPort=0, bridgeToken=secret(), tokens={[FIXTURE_IDS.alpha]:secret(),[FIXTURE_IDS.beta]:secret()}, directory=resolve('dist') }={}) {
   if (group) group = groupConfig(group);
   const room = seedRoom(createRoom());
   const connector = beadsProject && createBeadsConnector(beadsProject);
@@ -50,7 +51,9 @@ export async function startHost({ live=false, group=null, beadsProject=null, por
     if(!allowedHost(req.headers.host) || !allowedOrigin(req.headers.origin,req.headers.host)) return respond(res,403,{error:'Host/origin refused'});
     try {
       if (req.url === '/live/status' && req.method === 'GET') {
-        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(promotion ? {beadsPromotion:true} : {}), ...(group ? {group} : {}) });
+        const destination = workspaceDestination(workspaceUrl, 'http://' + req.headers.host);
+        return respond(res, 200, { enabled: !!assistant, configured: !!live.apiKey, ...(promotion ? {beadsPromotion:true} : {}),
+          ...(destination ? {workspaceUrl:destination} : {}), ...(group ? {group} : {}) });
       }
       const isBeadsRequest = ['/beads/preview','/beads/promote','/beads/cancel'].includes(req.url);
       if (req.method === 'POST' && (isBeadsRequest || ['/sync', '/live', '/live/approve', '/notes/ask', '/private/ask'].includes(req.url))) {
@@ -167,7 +170,7 @@ if(process.argv[1] && resolve(process.argv[1])===new URL(import.meta.url).pathna
     name:process.env.MOB_BEADS_NAME || process.env.MOB_BEADS_PREFIX,
     visibility:process.env.MOB_BEADS_VISIBILITY || 'unknown',
   } : null;
-  const host=await startHost({live,group,beadsProject,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
+  const host=await startHost({live,group,beadsProject,workspaceUrl:process.env.MOB_WORKSPACE_URL,port:Number(process.env.PORT||5173),mcpPort:Number(process.env.MCP_PORT||0)});
   console.log(JSON.stringify({url:host.url,mcpUrl:host.mcpUrl,bridgeToken:host.bridgeToken,agentTokens:live ? undefined : host.tokens,fixtureRepo:host.fixtureRepo},null,2));
   const stop=async()=>{await host.close();process.exit(0);};process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }

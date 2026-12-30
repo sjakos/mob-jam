@@ -113,14 +113,14 @@ export function createPresence({ group, getPeer, notebook, change = () => {} }, 
   }
   function people() {
     expire();
-    const local = { participantId, label: clean(notebook.author(), 40) || 'Guest', local: true,
+    const local = { participantId, label: clean(notebook.author(), 40) || 'Guest', local: true, identityKind: 'local',
       presenting, topic: sharing ? clean(notebook.currentTopic()?.title, 60) : '', runIds: [...runIds] };
     if (!connected) return [];
     if (group?.identity) local.transportId = group.identity;
     return [local, ...[...members].map(([sender, peer]) => {
       const hint = hints.get(sender);
       return { participantId: boundIds.get(sender) || fallbackIds.get(sender),
-        transportId: sender, label: hint?.label || 'Guest', local: false,
+        transportId: sender, label: hint?.label || 'Guest', local: false, identityKind: 'guest',
         presenting: group ? !!peer.sharing : !!hint?.presenting, topic: hint?.topic || '',
         runIds: hint && now() - hint.runsAt < TTL ? [...hint.runIds] : [] };
     })];

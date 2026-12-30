@@ -28,8 +28,10 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { createRoom, seedRoom, FIXTURE_IDS } from './room.js';
 import { createPeer } from './peer.js';
 import { connectBridge } from './bridge-client.js';
+import { workspaceDestination } from './local-identity.js';
 
 const config = await fetch('/live/status').then(r => r.json()).catch(() => ({}));
+const workspaceUrl = workspaceDestination(config.workspaceUrl, location.origin);
 const group = config.group;
 bindGateway(group);
 const storageKey = group ? 'mob-group-v1:' + JSON.stringify([group.url, group.room, group.identity]) : 'mob-room-v1';
@@ -46,9 +48,9 @@ const error=e=>{$('error').textContent=e?.message||String(e);};
 const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){error(err);}};
 app.innerHTML=`
 <header>
-  <div class="brand"><svg aria-hidden="true" viewBox="0 0 48 32" width="45" fill="currentColor"><path d="M0 30V12L12 2v28zm16 0V12L28 2v28zm16 0V12L44 2v28z"/></svg><h1>Mob</h1></div>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 48 32" width="45" fill="currentColor"><path d="M0 30V12L12 2v28zm16 0V12L28 2v28zm16 0V12L44 2v28z"/></svg><h1>Mob</h1><span class="pill">Local</span></div>
   <nav aria-label="Room"><a href="#floor">Stage</a><a href="#notebook">Notebook</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav>
-  <div class="row"><span id="local-status">Saved locally</span><span id="peer-pill" role="status">No peer</span></div>
+  <div class="row"><span id="local-status">Saved locally</span><span id="peer-pill" role="status">No peer</span><span id="workspace-navigation"></span></div>
 </header>
 <section id="floor">
   <div id="room-bar">
@@ -74,6 +76,16 @@ app.innerHTML=`
 <div class="panel"><h3>Local agent gateway</h3><p class="muted">Use the bridge token printed by your local host. Agent tokens never enter the board.</p><label class="tiny" for="bridge-url">Host URL</label><input id="bridge-url" value="${escape(location.origin)}"><label class="tiny" for="bridge-token">Bridge token</label><input id="bridge-token" type="password" autocomplete="off"><div class="row"><button id="bridge-connect">Connect</button><button id="bridge-stop">Stop</button></div><p id="bridge-status" class="muted">Disconnected</p></div>
 <div class="panel"><h3>Delegate work</h3><div class="stack"><select id="assign-agent" aria-label="Agent"></select><select id="assign-object" aria-label="Object"></select><input id="objective" placeholder="Objective" aria-label="Objective"><button id="assign" class="primary">Assign work</button></div><div id="runs"></div></div>
 </aside></div>`;
+
+if (workspaceUrl) {
+  const link = document.createElement('a');
+  link.href = workspaceUrl;
+  link.rel = 'noreferrer';
+  link.referrerPolicy = 'no-referrer';
+  link.textContent = 'Open Workspace';
+  link.title = 'Open Workspace separately. Local data and credentials are not transferred.';
+  $('workspace-navigation').append(link);
+}
 
 mountTheme(document.querySelector('[data-theme-toggle]'));
 const shell = mountShell($('floor'));

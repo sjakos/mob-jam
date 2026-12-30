@@ -94,7 +94,7 @@ test('three independent hosts share a stage and use their own scoped workers', {
   await c.waitForSelector('.nb-note:has-text("duplicate")');
   await c.waitForFunction(() => document.querySelector('[data-watch]').options.length === 3);
   for (const p of pages) {
-    await p.waitForFunction(() => document.querySelectorAll('.people-chip').length === 3 && !document.querySelector('.people-scroll').textContent.includes('Guest'));
+    await p.waitForFunction(() => document.querySelectorAll('.people-chip').length === 3 && [...document.querySelectorAll('.people-chip strong')].every(el => el.textContent !== 'Guest'));
     assert.deepEqual((await p.locator('.people-chip strong').allTextContents())
       .map(name => name.replace(' (you)', '')).sort(), [...identities].sort());
     await p.waitForFunction(() => document.querySelectorAll('.people-chip small').length === 3 &&

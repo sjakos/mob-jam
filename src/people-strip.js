@@ -78,6 +78,7 @@ export function mountPeople(container, { inspect, setTopicSharing }) {
       const agents = [...new Set(jobs.map(e => agentLabel(e.agentId)))].join(', ');
       button.querySelector('strong').textContent = p.label + (p.local ? ' (you)' : '');
       button.querySelector('small').textContent = [
+        p.identityKind === 'local' ? 'Local' : p.identityKind === 'guest' ? 'Guest' : '',
         p.presenting ? 'Presenting' : '', agents, count ? count + (count === 1 ? ' active run' : ' active runs') : '',
         p.topic,
       ].filter(Boolean).join(' · ') || (p.unassigned ? 'Owner unknown' : 'In room');
@@ -89,7 +90,8 @@ export function mountPeople(container, { inspect, setTopicSharing }) {
     find('[data-person-title]').textContent = person.label + (person.local ? ' (you)' : '');
     find('[data-person-state]').textContent = person.unassigned
       ? 'These runs have no current, unambiguous owner.'
-      : [person.presenting ? 'Presenting' : 'In room', person.topic ? 'Shared topic: ' + person.topic : ''].filter(Boolean).join(' · ');
+      : [person.identityKind === 'local' ? 'Local · unverified' : person.identityKind === 'guest' ? 'Guest · unverified' : '',
+        person.presenting ? 'Presenting' : 'In room', person.topic ? 'Shared topic: ' + person.topic : ''].filter(Boolean).join(' · ');
     share.hidden = !person.local;
     checkbox.checked = shared;
     const events = person.unassigned ? unknown : all().filter(e => e.ownerId === person.participantId);

@@ -21,13 +21,15 @@
     "test:group": "node --test --test-concurrency=1 tests/group/*.test.js",
     "facilitate": "node --env-file-if-exists=.env src/host.js --facilitator",
     "test:facilitator": "TEST_LIVE_WORKERS=1 node --test --test-concurrency=2 tests/browser/facilitator.test.js",
-    "test:mob": "TEST_MOB_WORKERS=1 node --test --test-concurrency=2 tests/browser/parallel.test.js tests/browser/private.test.js"
+    "test:mob": "TEST_MOB_WORKERS=1 node --test --test-concurrency=2 tests/browser/parallel.test.js tests/browser/private.test.js",
+    "workspace": "node --env-file-if-exists=.env src/workspace-host.js"
   },
   "dependencies": {
     "@fontsource-variable/space-grotesk": "^6.0.1",
     "@modelcontextprotocol/sdk": "1.32.3",
     "livekit-client": "2.26.3",
     "livekit-server-sdk": "2.21.0",
+    "openid-client": "^6.9.1",
     "y-indexeddb": "9.0.12",
     "yjs": "13.6.33",
     "zod": "^4.0.0"
