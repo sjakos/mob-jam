@@ -1,13 +1,14 @@
 import { WorkspaceSso } from './workspace-sso.js';
 import { WorkspaceGuests } from './workspace-guests.js';
 
-export function createWorkspaceAccess({store, issuer, testLoopback, roomExists}) {
+export function createWorkspaceAccess({store, issuer, testLoopback, roomExists, socialPilot = false}) {
   const sso = new WorkspaceSso(store,{testLoopback});
   const guests = new WorkspaceGuests(store,{
-    guestAllowed: id => sso.guestAllowed(id), roomExists,
+    guestAllowed: id => !socialPilot && sso.guestAllowed(id), roomExists,
   });
   const memberAllowed = (workspaceId, principalId, evidence) =>
-    !!principalId && sso.authorizeMember(workspaceId,principalId,evidence);
+    !!principalId && (socialPilot ? store.authorize(principalId,workspaceId,'read') :
+      sso.authorizeMember(workspaceId,principalId,evidence));
 
   function manage(path, principalId, evidence, data) {
     const match = path.match(/^\/api\/workspaces\/([a-f0-9-]+)\/(sso|guests)\/([a-z-]+)$/);

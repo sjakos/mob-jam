@@ -15,7 +15,7 @@ function cookieValue(req, name) {
 
 export async function createWorkspaceAuth({
   publicUrl, issuer, clientId, clientSecret, store, testLoopback = false, tenantClaim = 'tid',
-  now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000,
+  now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000, socialPilot = false,
 }) {
   const base = new URL(publicUrl)
   const provider = new URL(issuer)
@@ -161,7 +161,7 @@ export async function createWorkspaceAuth({
         }
         const label = value => typeof value === 'string' && value.length && value.length <= 4096 ? value : null
         const identityEvidence = {
-          issuer: claims.iss, subject: claims.sub, tenant: label(claims[tenantClaim]),
+          issuer: claims.iss, subject: claims.sub, tenant: socialPilot ? null : label(claims[tenantClaim]),
           email: label(claims.email), emailVerified: typeof claims.email_verified === 'boolean' ? claims.email_verified : null,
         }
         const account = store.authenticate({

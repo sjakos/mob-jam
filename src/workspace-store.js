@@ -88,6 +88,28 @@ export class WorkspaceStore {
 
   close() { this.db.close() }
 
+  configureIdentityMode({socialPilot, issuer, clientId}) {
+    this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS workspace_identity_mode (
+        id INTEGER PRIMARY KEY CHECK(id = 1), mode TEXT NOT NULL CHECK(mode IN ('oidc','social-pilot')),
+        issuer TEXT, client_id TEXT
+      )`)
+      const configured = this.db.prepare('SELECT mode, issuer, client_id FROM workspace_identity_mode WHERE id = 1').get()
+      if (configured?.mode === 'social-pilot') {
+        if (!socialPilot || configured.issuer !== issuer || configured.client_id !== clientId)
+          throw new Error('Workspace database is bound to its social pilot issuer and client')
+        return
+      }
+      if (socialPilot) {
+        if (configured || this.db.prepare('SELECT 1 FROM principals LIMIT 1').get())
+          throw new Error('Social pilot requires a fresh Workspace database')
+        this.db.prepare("INSERT INTO workspace_identity_mode VALUES (1, 'social-pilot', ?, ?)").run(issuer, clientId)
+      } else if (!configured) {
+        this.db.exec("INSERT INTO workspace_identity_mode VALUES (1, 'oidc', NULL, NULL)")
+      }
+    })
+  }
+
   recordOperation(workspaceId, action, actorId, targetId = null) {
     this.db.prepare('INSERT INTO workspace_operations_audit VALUES (?, ?, ?, ?, ?)')
       .run(workspaceId, action, this.now(), actorId, targetId)

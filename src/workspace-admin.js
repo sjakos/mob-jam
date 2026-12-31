@@ -4,6 +4,7 @@
   if (!root) return
   const workspaceId = root.dataset.workspaceId
   if (!workspaceId) return
+  const socialPilot = root.hasAttribute('data-social-pilot')
   const base = '/api/workspaces/' + encodeURIComponent(workspaceId) + '/'
   root.innerHTML = `
     <h2>Workspace administration</h2>
@@ -45,7 +46,8 @@
       <label>Code <input data-code readonly autocomplete="off"></label>
       <button type="button" data-dismiss>Dismiss code</button>
     </section>
-    <section><h3>Single sign-on</h3>
+    ${socialPilot ? '<p>Team SSO and new room guest grants are disabled during the social sign-in pilot.</p>' : ''}
+    <section ${socialPilot ? 'hidden' : ''}><h3>Single sign-on</h3>
       <p data-policy></p>
       <form data-stage>
         <label>Issuer URL <input name="issuer" type="url" required maxlength="2048"></label>

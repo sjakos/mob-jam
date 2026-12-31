@@ -41,7 +41,7 @@ function roomLinks(workspaceId, rooms) {
   }).join('')}</ul>`;
 }
 
-function page(account, memberships, selected, rooms) {
+function page(account, memberships, selected, rooms, socialPilot) {
   const contents = account
     ? `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
       <form method="post" action="/auth/logout"><button>Sign out</button></form>
@@ -50,11 +50,11 @@ function page(account, memberships, selected, rooms) {
         <a href="/?workspace=${escape(member.workspaceId)}"${member === selected ? ' aria-current="page"' : ''}>${escape(member.name)} · ${escape(member.role)}</a></li>`).join('')}</ul></nav>
       ${selected ? `<section aria-labelledby="workspace-title"><h2 id="workspace-title">${escape(selected.name)}</h2>
         ${selected.role === 'owner'
-          ? `<section id="workspace-admin" data-workspace-id="${escape(selected.workspaceId)}" aria-label="Workspace administration"></section>`
+          ? `<section id="workspace-admin" data-workspace-id="${escape(selected.workspaceId)}"${socialPilot ? ' data-social-pilot' : ''} aria-label="Workspace administration"></section>`
           : `<h3>Rooms</h3>${roomLinks(selected.workspaceId, rooms)}`}
       </section>` : ''}
-      <form method="post" action="/workspaces"><label>Workspace name <input required name="name" maxlength="100"></label>
-      <button>Create workspace</button></form>
+      ${socialPilot ? '<p>Membership in the social sign-in pilot is by invitation.</p>' :
+        '<form method="post" action="/workspaces"><label>Workspace name <input required name="name" maxlength="100"></label><button>Create workspace</button></form>'}
       <form method="post" action="/invitations/accept"><label>Membership invitation <input required name="token" type="password" autocomplete="off"></label>
       <button>Accept invitation</button></form>`
     : `<form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>`;
@@ -128,8 +128,12 @@ function mutation(store, path, principalId, data, checkMember) {
 }
 
 export async function startWorkspace({database, issuer, clientId, clientSecret,
-  publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit} = {}) {
+  publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit,
+  identityMode = 'oidc'} = {}) {
   if (typeof database !== 'string' || !database.trim()) throw new Error('Provide a Workspace database path');
+  if (!['oidc','social-pilot'].includes(identityMode)) throw new Error('Invalid Workspace identity mode');
+  const socialPilot = identityMode === 'social-pilot';
+  if (socialPilot && !clientSecret) throw new Error('Social pilot requires a confidential OIDC client');
   let livekitOrigin = '', livekitHttp = '';
   if (livekit) {
     const endpoint = new URL(livekit.url);
@@ -142,7 +146,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
   }
   const store = new WorkspaceStore(database,{now});
   const rooms = new WorkspaceAdmission(store,{livekit,now});
-  const access = createWorkspaceAccess({store,issuer,testLoopback,roomExists:(w,r) => rooms.roomExists(w,r)});
+  const access = createWorkspaceAccess({store,issuer,testLoopback,socialPilot,roomExists:(w,r) => rooms.roomExists(w,r)});
   const documentApi = createWorkspaceDocumentApi({store,rooms,now});
   let auth, origin;
   const server = createServer(async (req, res) => {
@@ -202,7 +206,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
           return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace access required</title><main><h1>Workspace access required</h1><p>Your current session cannot open this workspace.</p><a href="/">Return to Workspace</a></main></html>');
         }
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        return res.end(page(account,items,selected,selected ? rooms.list(selected.workspaceId) : []));
+        return res.end(page(account,items,selected,selected ? rooms.list(selected.workspaceId) : [],socialPilot));
       }
       if (req.method === 'POST' && url.pathname === '/api/guests/redeem') {
         return json(res,200,redeemGuest(access.guests,origin,res,(await readBody(req)).token,now));
@@ -216,6 +220,12 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
       if (req.method === 'GET' && url.pathname === '/api/session')
         return json(res,200,{account,memberships:memberships()});
       if (req.method !== 'POST') return json(res,404,{error:'Unknown Workspace operation'});
+      if (socialPilot) {
+        if (url.pathname === '/workspaces' || url.pathname === '/api/workspaces')
+          return json(res,403,{error:'Pilot workspaces are provisioned by the operator'});
+        if (/^\/api\/workspaces\/[a-f0-9-]+\/sso\/(stage|enforce|rollback)$/.test(url.pathname))
+          return json(res,403,{error:'Team SSO is disabled during the social sign-in pilot'});
+      }
       const data = await readBody(req);
       const adminRoute = url.pathname.match(/^\/api\/workspaces\/([a-f0-9-]+)\/admin\/overview$/);
       if (adminRoute) {
@@ -267,7 +277,11 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
     origin = new URL(publicUrl ?? `http://127.0.0.1:${server.address().port}`);
     if (origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash)
       throw new Error('Provide a bare Workspace origin');
-    auth = await createWorkspaceAuth({publicUrl:origin.origin,issuer,clientId,clientSecret,store,testLoopback,now,sessionTtlMs,tenantClaim});
+    const workspaceAuth = await createWorkspaceAuth({
+      publicUrl:origin.origin,issuer,clientId,clientSecret,store,testLoopback,now,sessionTtlMs,tenantClaim,socialPilot,
+    });
+    store.configureIdentityMode({socialPilot,issuer,clientId});
+    auth = workspaceAuth;
     return {url:origin.origin,store,revoke:auth.revoke,async close() { await closeServer(); try { await rooms.close(); } finally { store.close(); } }};
   } catch (error) {
     await closeServer();
@@ -285,6 +299,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       publicUrl:process.env.MOB_WORKSPACE_URL, port:Number(process.env.MOB_WORKSPACE_PORT || 5190),
       testLoopback:process.env.MOB_WORKSPACE_TEST_LOOPBACK === '1',
       tenantClaim:process.env.MOB_OIDC_TENANT_CLAIM,
+      identityMode:process.env.MOB_WORKSPACE_IDENTITY_MODE,
       livekit:process.env.MOB_WORKSPACE_LIVEKIT_URL ? {
         url:process.env.MOB_WORKSPACE_LIVEKIT_URL,
         apiKey:process.env.LIVEKIT_API_KEY, apiSecret:process.env.LIVEKIT_API_SECRET,
