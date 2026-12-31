@@ -6,6 +6,15 @@ import { startWorkspaceIdp } from './fixtures/workspace-idp.js';
 const cookie = (res, name) => res.headers.getSetCookie().find(value =>
   value.startsWith(name + '=') && !value.startsWith(name + '=;'))?.split(';')[0];
 
+test('Workspace rejects external binds without an explicit HTTPS deployment origin', async () => {
+  const config = {database:':memory:',listenHost:'0.0.0.0'};
+  for (const options of [{}, {publicUrl:'http://staging.example.test'}, {
+    publicUrl:'https://staging.example.test',testLoopback:true,
+  }]) {
+    await assert.rejects(startWorkspace({...config,...options}),/require an explicit HTTPS origin/);
+  }
+});
+
 test('Workspace validates OIDC, rotates sessions, and rejects invalid provider responses', async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const idp = await startWorkspaceIdp();

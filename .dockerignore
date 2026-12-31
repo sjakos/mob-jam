@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!src/
+!src/**
+!deploy/
+!deploy/fly-staging/
+!deploy/fly-staging/Dockerfile
+!deploy/fly-staging/entrypoint.sh

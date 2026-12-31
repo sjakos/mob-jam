@@ -56,6 +56,8 @@ The pilot database is bound to the configured issuer and client ID. Team policy 
 
 For public staging, point `staging.mobmode.dev` to the chosen HTTPS ingress. Confirm DNS and certificate trust from outside the host and verify the ingress preserves the public Host header when forwarding to Workspace. Keep callback query strings out of ingress logs. Once the public origin responds, repeat sign-in with the exact registered callback. Confirm an uninvited session has an empty membership list and that a pilot owner receives HTTP 403 for team SSO stage and enforce requests.
 
+The project staging target is described in the [Fly deployment runbook](../deploy/fly-staging/README.md).
+
 ### Record staging evidence
 
 | Check | Expected outcome |

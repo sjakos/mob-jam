@@ -129,8 +129,11 @@ function mutation(store, path, principalId, data, checkMember) {
 
 export async function startWorkspace({database, issuer, clientId, clientSecret, clientAuthMethod,
   publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit,
-  identityMode = 'oidc'} = {}) {
+  identityMode = 'oidc', listenHost = '127.0.0.1'} = {}) {
   if (typeof database !== 'string' || !database.trim()) throw new Error('Provide a Workspace database path');
+  if (!['127.0.0.1','0.0.0.0'].includes(listenHost) ||
+    (listenHost === '0.0.0.0' && (!publicUrl || new URL(publicUrl).protocol !== 'https:' || testLoopback)))
+    throw new Error('External Workspace listeners require an explicit HTTPS origin');
   if (!['oidc','social-pilot'].includes(identityMode)) throw new Error('Invalid Workspace identity mode');
   const socialPilot = identityMode === 'social-pilot';
   if (socialPilot && !clientSecret) throw new Error('Social pilot requires a confidential OIDC client');
@@ -272,7 +275,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
   try {
     await new Promise((ok,fail) => {
       server.once('error',fail);
-      server.listen(port,'127.0.0.1',ok);
+      server.listen(port,listenHost,ok);
     });
     origin = new URL(publicUrl ?? `http://127.0.0.1:${server.address().port}`);
     if (origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash)
@@ -298,6 +301,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       clientId:process.env.MOB_OIDC_CLIENT_ID, clientSecret:process.env.MOB_OIDC_CLIENT_SECRET,
       clientAuthMethod:process.env.MOB_OIDC_CLIENT_AUTH_METHOD,
       publicUrl:process.env.MOB_WORKSPACE_URL, port:Number(process.env.MOB_WORKSPACE_PORT || 5190),
+      listenHost:process.env.MOB_WORKSPACE_LISTEN_HOST,
       testLoopback:process.env.MOB_WORKSPACE_TEST_LOOPBACK === '1',
       tenantClaim:process.env.MOB_OIDC_TENANT_CLAIM,
       identityMode:process.env.MOB_WORKSPACE_IDENTITY_MODE,

@@ -1,0 +1,42 @@
+app = "mobmode-staging"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/fly-staging/Dockerfile"
+
+[env]
+  MOB_WORKSPACE_URL = "https://staging.mobmode.dev"
+  MOB_WORKSPACE_IDENTITY_MODE = "social-pilot"
+  MOB_WORKSPACE_LISTEN_HOST = "0.0.0.0"
+  MOB_WORKSPACE_PORT = "8080"
+  MOB_WORKSPACE_DB = "/data/workspace/staging.sqlite"
+  MOB_OIDC_CLIENT_AUTH_METHOD = "client_secret_post"
+
+[mounts]
+  source = "workspace_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/"
+    protocol = "http"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+    [http_service.checks.headers]
+      Host = "staging.mobmode.dev"
+      X-Forwarded-Proto = "https"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"
