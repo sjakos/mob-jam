@@ -180,7 +180,8 @@ export async function createWorkspaceAuth({
         flows.delete(claimedKey)
         setCookie(res, flowCookie, '', 0)
       }
-      finish(res, 400, 'Workspace sign-in failed')
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' })
+      res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace sign-in failed</title><main><h1>Workspace sign-in failed</h1><p>The identity provider could not complete sign-in. Try again or contact your workspace owner.</p><a href="/">Return to Workspace</a></main></html>')
     }
     return true
   }

@@ -32,11 +32,6 @@ export class WorkspaceSso {
         workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id),
         active TEXT, staged TEXT, previous TEXT, has_previous INTEGER NOT NULL DEFAULT 0
       );
-      CREATE TABLE IF NOT EXISTS workspace_sso_disabled (
-        workspace_id TEXT NOT NULL REFERENCES workspaces(id),
-        principal_id TEXT NOT NULL REFERENCES principals(id),
-        PRIMARY KEY(workspace_id, principal_id)
-      );
       CREATE TABLE IF NOT EXISTS workspace_sso_audit (
         id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
         actor_id TEXT REFERENCES principals(id), action TEXT NOT NULL, at INTEGER NOT NULL, detail TEXT NOT NULL
@@ -138,5 +133,11 @@ export class WorkspaceSso {
     this.store.requireOwner(actorId, workspaceId)
     return this.db.prepare('SELECT * FROM workspace_sso_audit WHERE workspace_id = ? ORDER BY rowid').all(workspaceId)
       .map(row => ({ ...row, detail: JSON.parse(row.detail) }))
+  }
+
+  disabledMembers(actorId, workspaceId) {
+    this.store.requireOwner(actorId, workspaceId)
+    const rows = this.db.prepare('SELECT principal_id FROM workspace_sso_disabled WHERE workspace_id = ?').all(workspaceId)
+    return new Set(rows.map(row => row.principal_id))
   }
 }

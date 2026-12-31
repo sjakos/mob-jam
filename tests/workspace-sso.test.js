@@ -88,3 +88,17 @@ test('HTTP issuer is restricted to explicitly enabled literal loopback tests', t
     assert.throws(() => testSso.stagePolicy(owner, workspace, { ...policy, issuer }), /Invalid/)
   }
 })
+
+test('a disabled member cannot take ownership through transfer, promotion or invitation', t => {
+  const { store, sso, owner, workspace, account } = setup(t)
+  const user = account('user').id
+  store.acceptInvitation(user,store.invite(owner,workspace,'editor').token)
+  sso.setPrincipalDisabled(owner,workspace,user,true)
+  assert.throws(() => store.transferOwnership(owner,workspace,user), /Enable/)
+  assert.throws(() => store.setRole(owner,workspace,user,'owner'), /Enable/)
+  store.removeMember(owner,workspace,user)
+  const invite = store.invite(owner,workspace,'owner',{targetId:user})
+  assert.throws(() => store.acceptInvitation(user,invite.token), /Enable/)
+  assert.throws(() => store.setRole(owner,workspace,owner,'editor'), /Last owner/)
+  assert.equal(store.authorize(owner,workspace,'manage'),true)
+})

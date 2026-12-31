@@ -2,7 +2,7 @@
 
 Mob Local opens without an account and continues to use direct pairing or organizer-issued LiveKit invitations. Each participant connects their own gateway and approves their own agent runs.
 
-The optional Workspace service has a separate hostname and its own SQLite database. It handles sign-in and membership. It provides a small browser screen for sign-in, workspace creation, invitation redemption and sign-out. Workspace identity and membership are server records. Media admission, managed room guests and protected document sync are separate milestones.
+The optional Workspace service has a separate hostname and its own SQLite database. The browser home lists your memberships and links to rooms. Workspace owners can create rooms, manage membership and guest invitations, revoke guest sessions, and configure team SSO. Use **Sign out** to end the current Workspace session.
 
 ## Run with an identity provider
 
@@ -27,7 +27,7 @@ Run `node --test tests/workspace-store.test.js tests/workspace-auth.test.js` and
 
 The HTTP test mode requires `MOB_WORKSPACE_TEST_LOOPBACK=1` and loopback endpoints. In the browser test, Local uses `localhost` and Workspace uses `127.0.0.1` to exercise the cookie boundary.
 
-Membership mutations go through the Workspace service. Admin endpoints use an authenticated same-origin JSON POST to `/api/workspaces/<id>/invite`, `/role`, `/remove` or `/transfer`. Pass `role` to issue an invitation, with optional `targetId` for a specific principal. Role changes take `principalId` and `role`. Removal and transfer take `principalId`. Account linking stays internal until a browser flow can obtain fresh validated proof from both identities.
+Membership mutations go through the Workspace service. Admin endpoints use an authenticated same-origin JSON POST to `/api/workspaces/<id>/invite`, `/revoke-invite`, `/role`, `/remove` or `/transfer`. Pass `role` to issue an invitation, with optional `targetId` for a specific principal. Revocation takes the original `token`. Role changes take `principalId` and `role`. Removal and transfer take `principalId`. Account linking stays internal until a browser flow can obtain fresh validated proof from both identities.
 
 ## Team policy and guest access
 
@@ -47,7 +47,7 @@ Staging retains the active policy. Activation requires the current owner to sign
 
 Create a room with a same-origin JSON POST to `/api/workspaces/<workspaceId>/rooms` containing `name` and `transport` (`direct` or `livekit`). For LiveKit, set `MOB_WORKSPACE_LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the Workspace server. Use a bare WSS endpoint. HTTP and WS loopback are available in explicit test mode.
 
-An owner can issue an invitation with `POST /api/workspaces/<workspaceId>/guests/invite` and `roomId` and `alias`. Share the token privately. The recipient opens **Join a managed media room** and enters the token. A signed-in member can instead enter the workspace and room IDs. The invite is single-use and establishes a room-scoped guest cookie for rejoin. A guest cannot read Workspace membership or history. `guests/revoke` takes `sessionId`. `guests/revoke-invite` takes the unredeemed token.
+An owner can issue an invitation from the Workspace home or with `POST /api/workspaces/<workspaceId>/guests/invite` and `roomId` and `alias`. Share the token privately. The recipient opens **Join a managed media room** and enters the token. A signed-in member can follow the room link from their Workspace home. The single-use invite establishes a room-scoped guest cookie for rejoin. The grant can expose saved notes in that room. It grants no access to the membership list or other rooms. `guests/revoke` takes `sessionId`. `guests/revoke-invite` takes the unredeemed token.
 
 For an explicitly approved guest conversion, an owner submits `sessionId`, `principalId`, `role` and an optional list of selected record IDs in `selection` to `guests/conversion`. The intended signed-in guest account redeems the resulting token at `POST /api/guests/convert`. Conversion revokes the guest grant and returns the approved references. Copying document contents is a later step.
 

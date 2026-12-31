@@ -51,6 +51,13 @@ export async function startWorkspaceIdp({
             p.get('client_id') !== clientId || p.get('response_type') !== 'code' ||
             !p.get('scope')?.split(' ').includes('openid') || p.get('code_challenge_method') !== 'S256' ||
             !/^[A-Za-z0-9_-]{43}$/.test(p.get('code_challenge') || '') || !p.get('nonce') || !p.get('state')) return invalid();
+        if (fault === 'declined') {
+          redirect.searchParams.set('state', p.get('state'));
+          redirect.searchParams.set('iss', issuer);
+          redirect.searchParams.set('error', 'access_denied');
+          res.writeHead(302, { location: redirect.href, 'cache-control': 'no-store' });
+          return res.end();
+        }
         const code = random();
         codes.set(code, { redirect: redirect.href, challenge: p.get('code_challenge'), nonce: p.get('nonce'), expires: Date.now() + 60000, identity: { ...identity } });
         redirect.searchParams.set('code', code);
@@ -121,7 +128,7 @@ export async function startWorkspaceIdp({
       return { entered, resume };
     },
     setFault(value) {
-      if (![null, 'issuer', 'audience', 'nonce', 'outage'].includes(value)) throw Error('Unknown fixture fault');
+      if (![null, 'issuer', 'audience', 'nonce', 'outage', 'declined'].includes(value)) throw Error('Unknown fixture fault');
       fault = value;
     },
     close: () => new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve())),

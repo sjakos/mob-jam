@@ -63,6 +63,7 @@ export class WorkspaceGuests {
       const token = secret(), expiresAt = this.now() + ttlMs
       this.db.prepare('INSERT INTO guest_invitations (token_hash, workspace_id, room_id, issuer_id, alias, permissions, expires_at, session_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(digest(token), workspaceId, roomId, actorId, alias, JSON.stringify([...new Set(grants)]), expiresAt, sessionMs)
+      this.store.recordOperation(workspaceId, 'guest.invite', actorId, roomId)
       return { token, expiresAt }
     })
   }
@@ -104,14 +105,23 @@ export class WorkspaceGuests {
   revoke(actorId, workspaceId, sessionId) {
     return this.store.transaction(() => {
       this.store.requireOwner(actorId, workspaceId)
-      this.db.prepare('UPDATE guest_sessions SET revoked = 1 WHERE workspace_id = ? AND id = ?').run(workspaceId, sessionId)
+      const result = this.db.prepare('UPDATE guest_sessions SET revoked = 1 WHERE workspace_id = ? AND id = ? AND revoked = 0').run(workspaceId, sessionId)
+      if (result.changes) this.store.recordOperation(workspaceId, 'guest.revoke', actorId, sessionId)
     })
+  }
+
+  list(actorId, workspaceId) {
+    this.store.requireOwner(actorId, workspaceId)
+    return this.db.prepare(`SELECT id, room_id AS roomId, alias, expires_at AS expiresAt
+      FROM guest_sessions WHERE workspace_id = ? AND revoked = 0 AND expires_at > ?
+      ORDER BY expires_at, id`).all(workspaceId, this.now())
   }
 
   revokeInvitation(actorId, workspaceId, token) {
     return this.store.transaction(() => {
       this.store.requireOwner(actorId, workspaceId)
-      this.db.prepare('UPDATE guest_invitations SET used = 1 WHERE workspace_id = ? AND token_hash = ?').run(workspaceId, digest(identifier(token)))
+      const result = this.db.prepare('UPDATE guest_invitations SET used = 1 WHERE workspace_id = ? AND token_hash = ? AND used = 0').run(workspaceId, digest(identifier(token)))
+      if (result.changes) this.store.recordOperation(workspaceId, 'guest.revoke-invite', actorId)
     })
   }
 

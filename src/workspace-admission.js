@@ -54,6 +54,11 @@ export class WorkspaceAdmission {
     return !!this.db.prepare('SELECT 1 FROM workspace_media_rooms WHERE workspace_id = ? AND id = ?').get(workspaceId, roomId)
   }
 
+  list(workspaceId) {
+    return this.db.prepare('SELECT id, name, transport FROM workspace_media_rooms WHERE workspace_id = ? ORDER BY name, id')
+      .all(workspaceId)
+  }
+
   room(workspaceId, roomId) {
     const row = this.db.prepare('SELECT * FROM workspace_media_rooms WHERE workspace_id = ? AND id = ?').get(workspaceId, roomId)
     if (!row) throw new Error('Room not found')
@@ -79,6 +84,7 @@ export class WorkspaceAdmission {
     this.leases.set(lease.leaseId, lease)
     try {
       const credentials = room.transport === 'livekit' ? await this.token(lease) : {}
+      this.store.recordOperation(workspaceId, kind === 'guest' ? 'room.join.guest' : 'room.join.member', subject, roomId)
       return { leaseId: lease.leaseId, peerId: lease.peerId, expiresAt: lease.expiresAt,
         peers: peers.filter(p => this.valid(p)).map(p => ({ peerId: p.peerId, label: p.label })), ...credentials }
     } catch (error) {

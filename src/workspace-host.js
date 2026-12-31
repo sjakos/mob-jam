@@ -33,20 +33,35 @@ async function readBody(req) {
   throw new Error('Unsupported request');
 }
 
-function page(account, memberships) {
+function roomLinks(workspaceId, rooms) {
+  if (!rooms.length) return '<p>No rooms yet.</p>';
+  return `<ul>${rooms.map(room => {
+    const query = new URLSearchParams({workspaceId, roomId:room.id});
+    return `<li><a href="/media?${escape(query)}">${escape(room.name)}</a> · ${escape(room.transport)}</li>`;
+  }).join('')}</ul>`;
+}
+
+function page(account, memberships, selected, rooms) {
   const contents = account
     ? `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
       <form method="post" action="/auth/logout"><button>Sign out</button></form>
       <h2>Your workspaces</h2>
-      <ul>${memberships.map(member => `<li>${escape(member.name)} · ${escape(member.role)}</li>`).join('')}</ul>
+      <nav aria-label="Your workspaces"><ul>${memberships.map(member => `<li>
+        <a href="/?workspace=${escape(member.workspaceId)}"${member === selected ? ' aria-current="page"' : ''}>${escape(member.name)} · ${escape(member.role)}</a></li>`).join('')}</ul></nav>
+      ${selected ? `<section aria-labelledby="workspace-title"><h2 id="workspace-title">${escape(selected.name)}</h2>
+        ${selected.role === 'owner'
+          ? `<section id="workspace-admin" data-workspace-id="${escape(selected.workspaceId)}" aria-label="Workspace administration"></section>`
+          : `<h3>Rooms</h3>${roomLinks(selected.workspaceId, rooms)}`}
+      </section>` : ''}
       <form method="post" action="/workspaces"><label>Workspace name <input required name="name" maxlength="100"></label>
       <button>Create workspace</button></form>
-      <form method="post" action="/invitations/accept"><label>Membership invitation <input required name="token" autocomplete="off"></label>
+      <form method="post" action="/invitations/accept"><label>Membership invitation <input required name="token" type="password" autocomplete="off"></label>
       <button>Accept invitation</button></form>`
     : `<form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mob Workspace</title><link rel="stylesheet" href="/workspace.css">
+    ${selected?.role === 'owner' ? '<script defer src="/workspace-admin.js"></script>' : ''}
     <main><h1>Mob Workspace</h1>${contents}<p><a href="/media">Join a managed media room</a></p></main></html>`;
 }
 const css = `
@@ -58,12 +73,14 @@ const css = `
   label {display:grid;gap:4px}
   #managed-media video {display:block;max-width:100%;max-height:64vh;margin-block:12px}
   .media-controls {display:flex;flex-wrap:wrap;gap:8px}
-  input,button {font:inherit;padding:8px 12px;border:1px solid #606168;border-radius:5px}
+  input,button,select {font:inherit;padding:8px 12px;border:1px solid #606168;border-radius:5px;max-width:100%;box-sizing:border-box}
+  details {border-block-start:1px solid #ccc;padding-block:12px}
+  summary {cursor:pointer;font-weight:600}
   button {background:#191a1d;color:white;cursor:pointer}
   :focus-visible {outline:3px solid #2538e9;outline-offset:3px}
 `;
 
-function mediaPage(livekit) {
+function mediaPage(livekit, {workspaceId, roomId}) {
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Workspace media room</title><link rel="stylesheet" href="/workspace.css">
@@ -71,9 +88,10 @@ function mediaPage(livekit) {
     <script defer src="/workspace-documents-panel.js"></script>
     <script defer src="/workspace-media.js"></script>
     <main><a href="/">Workspace</a><h1>Media room</h1>
+    <p>Members can view the room’s saved history. Guests only receive the access granted by their invitation. Agent execution requires approval through the participant’s own gateway.</p>
     <form id="managed-room">
-      <label>Workspace ID <input name="workspaceId" autocomplete="off"></label>
-      <label>Room ID <input name="roomId" autocomplete="off"></label>
+      <label>Workspace ID <input name="workspaceId" autocomplete="off" value="${escape(workspaceId)}"></label>
+      <label>Room ID <input name="roomId" autocomplete="off" value="${escape(roomId)}"></label>
       <label>Guest invitation <input name="invitation" type="password" autocomplete="off"></label>
       <button type="submit">Join room</button>
     </form>
@@ -96,13 +114,14 @@ function mutation(store, path, principalId, data, checkMember) {
       store.bootstrapWorkspace(principalId,data.key,data.name.trim());
   }
   if (path === '/invitations/accept') return store.acceptInvitation(principalId,data.token);
-  const match = path.match(/^\/api\/workspaces\/([a-zA-Z0-9_-]+)\/(invite|role|remove|transfer)$/);
+  const match = path.match(/^\/api\/workspaces\/([a-zA-Z0-9_-]+)\/(invite|revoke-invite|role|remove|transfer)$/);
   if (!match) return undefined;
   const [,workspaceId,operation] = match;
   if (!checkMember(workspaceId)) throw new Error('Membership denied');
   if (operation === 'invite')
     return store.invite(principalId,workspaceId,data.role,{targetId:data.targetId});
-  if (operation === 'role') store.setRole(principalId,workspaceId,data.principalId,data.role);
+  if (operation === 'revoke-invite') store.revokeInvitation(principalId,workspaceId,data.token);
+  else if (operation === 'role') store.setRole(principalId,workspaceId,data.principalId,data.role);
   else if (operation === 'remove') store.removeMember(principalId,workspaceId,data.principalId);
   else store.transferOwnership(principalId,workspaceId,data.principalId);
   return {ok:true};
@@ -154,9 +173,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
       }
       if (req.method === 'GET' && url.pathname === '/media') {
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        return res.end(mediaPage(!!livekit));
+        const id = key => /^[a-f0-9-]{36}$/.test(url.searchParams.get(key)) ? url.searchParams.get(key) : '';
+        return res.end(mediaPage(!!livekit,{workspaceId:id('workspaceId'),roomId:id('roomId')}));
       }
-      if (req.method === 'GET' && (['/workspace-media.js','/workspace-documents-panel.js'].includes(url.pathname) || (livekit && url.pathname === '/workspace-livekit.js'))) {
+      if (req.method === 'GET' && (['/workspace-media.js','/workspace-documents-panel.js','/workspace-admin.js'].includes(url.pathname) || (livekit && url.pathname === '/workspace-livekit.js'))) {
         const file = url.pathname === '/workspace-livekit.js'
           ? new URL('../node_modules/livekit-client/dist/livekit-client.umd.js',import.meta.url)
           : new URL('.' + url.pathname,import.meta.url);
@@ -174,8 +194,15 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
       const checkMember = id => access.memberAllowed(id,principalId,evidence);
       const memberships = () => store.memberships(principalId).filter(m => checkMember(m.workspaceId));
       if (req.method === 'GET' && url.pathname === '/') {
+        const items = account ? memberships() : [];
+        const requested = url.searchParams.get('workspace');
+        const selected = requested ? items.find(m => m.workspaceId === requested) : items[0];
+        if (requested && !selected) {
+          res.writeHead(account ? 403 : 401,{'Content-Type':'text/html; charset=utf-8'});
+          return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace access required</title><main><h1>Workspace access required</h1><p>Your current session cannot open this workspace.</p><a href="/">Return to Workspace</a></main></html>');
+        }
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        return res.end(page(account,account ? memberships() : []));
+        return res.end(page(account,items,selected,selected ? rooms.list(selected.workspaceId) : []));
       }
       if (req.method === 'POST' && url.pathname === '/api/guests/redeem') {
         return json(res,200,redeemGuest(access.guests,origin,res,(await readBody(req)).token,now));
@@ -190,6 +217,21 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
         return json(res,200,{account,memberships:memberships()});
       if (req.method !== 'POST') return json(res,404,{error:'Unknown Workspace operation'});
       const data = await readBody(req);
+      const adminRoute = url.pathname.match(/^\/api\/workspaces\/([a-f0-9-]+)\/admin\/overview$/);
+      if (adminRoute) {
+        const [,id] = adminRoute;
+        if (!checkMember(id) || !store.authorize(principalId,id,'manage'))
+          return json(res,403,{error:'Workspace owner access required'});
+        const disabled = access.sso.disabledMembers(principalId,id);
+        return json(res,200,{
+          issuer, principalId, livekit:!!livekit,
+          members:store.listMembers(principalId,id).map(member => ({...member,disabled:disabled.has(member.principalId)})),
+          guests:access.guests.list(principalId,id),
+          policy:access.sso.getPolicy(principalId,id), audit:access.sso.audit(principalId,id),
+          activity:store.recentOperations(principalId,id),
+          rooms:rooms.list(id),
+        });
+      }
       if (url.pathname === '/api/guests/convert') return json(res,200,access.guests.convert(principalId,data.token));
       const memberRoute = url.pathname.match(/^\/api\/workspaces\/([a-f0-9-]+)\/membership$/);
       if (memberRoute) {
@@ -204,6 +246,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
       res.end();
     } catch (error) {
       if (!res.headersSent && error instanceof WorkspaceDocumentRouteError) json(res,error.status,{error:error.message});
+      else if (!res.headersSent && req.method === 'POST' && req.url === '/invitations/accept') {
+        res.writeHead(400,{'Content-Type':'text/html; charset=utf-8'});
+        res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Invitation unavailable</title><main><h1>Invitation unavailable</h1><p>Check the invitation or ask the workspace owner for a new one.</p><a href="/">Return to Workspace</a></main></html>');
+      }
       else if (!res.headersSent) json(res,400,{error:'Workspace operation could not be completed'});
       else res.end();
     }

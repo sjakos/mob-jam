@@ -61,6 +61,16 @@ export class WorkspaceStore {
         );
         PRAGMA user_version = 1;
       `)
+      this.db.exec(`CREATE TABLE IF NOT EXISTS workspace_operations_audit (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+        action TEXT NOT NULL, at INTEGER NOT NULL, actor_id TEXT, target_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS workspace_operations_audit_scope ON workspace_operations_audit(workspace_id, at);
+      CREATE TABLE IF NOT EXISTS workspace_sso_disabled (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+        principal_id TEXT NOT NULL REFERENCES principals(id),
+        PRIMARY KEY(workspace_id, principal_id)
+      );`)
     })
   }
 
@@ -77,6 +87,17 @@ export class WorkspaceStore {
   }
 
   close() { this.db.close() }
+
+  recordOperation(workspaceId, action, actorId, targetId = null) {
+    this.db.prepare('INSERT INTO workspace_operations_audit VALUES (?, ?, ?, ?, ?)')
+      .run(workspaceId, action, this.now(), actorId, targetId)
+  }
+
+  recentOperations(actorId, workspaceId) {
+    this.requireOwner(actorId, workspaceId)
+    return this.db.prepare(`SELECT action, at, actor_id, target_id FROM workspace_operations_audit
+      WHERE workspace_id = ? ORDER BY at DESC, rowid DESC LIMIT 100`).all(workspaceId)
+  }
 
   authenticate({ issuer, subject, name = null, email = null }) {
     required(issuer); required(subject)
@@ -108,8 +129,18 @@ export class WorkspaceStore {
       WHERE m.principal_id = ? AND m.state = 'active' ORDER BY w.name, w.id`).all(id).map(row => ({ ...row }))
   }
 
+  listMembers(actorId, workspaceId) {
+    this.requireOwner(actorId, workspaceId)
+    return this.db.prepare(`SELECT m.principal_id AS principalId, p.name, m.role, m.state
+      FROM memberships m JOIN principals p ON p.id = m.principal_id
+      WHERE m.workspace_id = ? AND m.state = 'active' ORDER BY p.name, p.id`).all(workspaceId)
+  }
+
   authorize(principalId, workspaceId, action) {
-    const row = this.db.prepare("SELECT role FROM memberships WHERE principal_id = ? AND workspace_id = ? AND state = 'active'").get(principalId, workspaceId)
+    const row = this.db.prepare(`SELECT role FROM memberships m
+      WHERE m.principal_id = ? AND m.workspace_id = ? AND m.state = 'active'
+      AND NOT EXISTS (SELECT 1 FROM workspace_sso_disabled d
+        WHERE d.workspace_id = m.workspace_id AND d.principal_id = m.principal_id)`).get(principalId, workspaceId)
     return !!row && !!grants[row.role]?.has(action)
   }
 
@@ -135,6 +166,7 @@ export class WorkspaceStore {
     const id = randomUUID()
     this.db.prepare('INSERT INTO workspaces VALUES (?, ?, ?, ?)').run(id, name, key === null ? null : principalId, key)
     this.db.prepare("INSERT INTO memberships VALUES (?, ?, ?, 'owner', 'active')").run(randomUUID(), id, principalId)
+    this.recordOperation(id, 'workspace.create', principalId)
     return { id, name }
   }
 
@@ -148,6 +180,7 @@ export class WorkspaceStore {
       const expiresAt = this.now() + ttlMs
       this.db.prepare('INSERT INTO invitations (token_hash, workspace_id, role, issuer_id, target_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(hash(value), workspaceId, role, actorId, targetId, expiresAt)
+      this.recordOperation(workspaceId, 'member.invite', actorId, targetId)
       return { token: value, expiresAt }
     })
   }
@@ -159,12 +192,24 @@ export class WorkspaceStore {
       const invite = this.db.prepare('SELECT * FROM invitations WHERE token_hash = ?').get(hash(value))
       if (!invite || invite.used || invite.expires_at <= this.now() || (invite.target_id !== null && invite.target_id !== principalId)
         || !this.authorize(invite.issuer_id, invite.workspace_id, 'manage')) throw new Error('Invalid invitation')
+      if (invite.role === 'owner') this.requireEligibleOwner(invite.workspace_id, principalId)
       const existing = this.db.prepare('SELECT id, state FROM memberships WHERE workspace_id = ? AND principal_id = ?').get(invite.workspace_id, principalId)
       if (existing?.state === 'active') throw new Error('Already a member')
       if (existing) this.db.prepare("UPDATE memberships SET role = ?, state = 'active' WHERE id = ?").run(invite.role, existing.id)
       else this.db.prepare("INSERT INTO memberships VALUES (?, ?, ?, ?, 'active')").run(randomUUID(), invite.workspace_id, principalId, invite.role)
       this.db.prepare('UPDATE invitations SET used = 1 WHERE token_hash = ?').run(hash(value))
+      this.recordOperation(invite.workspace_id, 'member.accept', principalId)
       return this.memberships(principalId).find(m => m.workspaceId === invite.workspace_id)
+    })
+  }
+
+  revokeInvitation(actorId, workspaceId, value) {
+    required(value)
+    this.transaction(() => {
+      this.requireOwner(actorId, workspaceId)
+      const result = this.db.prepare('UPDATE invitations SET used = 1 WHERE workspace_id = ? AND token_hash = ? AND used = 0')
+        .run(workspaceId, hash(value))
+      if (result.changes) this.recordOperation(workspaceId, 'member.revoke-invite', actorId)
     })
   }
 
@@ -175,8 +220,16 @@ export class WorkspaceStore {
   }
 
   ensureOtherOwner(workspaceId, principalId) {
-    const count = this.db.prepare("SELECT count(*) AS n FROM memberships WHERE workspace_id = ? AND principal_id <> ? AND role = 'owner' AND state = 'active'").get(workspaceId, principalId).n
+    const count = this.db.prepare(`SELECT count(*) AS n FROM memberships m
+      WHERE m.workspace_id = ? AND m.principal_id <> ? AND m.role = 'owner' AND m.state = 'active'
+      AND NOT EXISTS (SELECT 1 FROM workspace_sso_disabled d
+        WHERE d.workspace_id = m.workspace_id AND d.principal_id = m.principal_id)`).get(workspaceId, principalId).n
     if (!count) throw new Error('Last owner must transfer ownership first')
+  }
+
+  requireEligibleOwner(workspaceId, principalId) {
+    if (this.db.prepare('SELECT 1 FROM workspace_sso_disabled WHERE workspace_id = ? AND principal_id = ?')
+      .get(workspaceId, principalId)) throw new Error('Enable the member before granting ownership')
   }
 
   setRole(actorId, workspaceId, principalId, role) {
@@ -184,8 +237,10 @@ export class WorkspaceStore {
     return this.transaction(() => {
       this.requireOwner(actorId, workspaceId)
       const member = this.member(workspaceId, principalId)
+      if (role === 'owner') this.requireEligibleOwner(workspaceId, principalId)
       if (member.role === 'owner' && role !== 'owner') this.ensureOtherOwner(workspaceId, principalId)
       this.db.prepare('UPDATE memberships SET role = ? WHERE id = ?').run(role, member.id)
+      this.recordOperation(workspaceId, 'member.role', actorId, principalId)
       if (member.role === 'owner' && role !== 'owner') this.revokeIssuedInvitations(workspaceId, principalId)
     })
   }
@@ -196,6 +251,7 @@ export class WorkspaceStore {
       const member = this.member(workspaceId, principalId)
       if (member.role === 'owner') this.ensureOtherOwner(workspaceId, principalId)
       this.db.prepare("UPDATE memberships SET state = 'removed' WHERE id = ?").run(member.id)
+      this.recordOperation(workspaceId, 'member.remove', actorId, principalId)
       // Existing bearer invitations could otherwise let a removed member return.
       this.db.prepare('UPDATE invitations SET used = 1 WHERE workspace_id = ?').run(workspaceId)
     })
@@ -206,10 +262,12 @@ export class WorkspaceStore {
     return this.transaction(() => {
       this.requireOwner(actorId, workspaceId)
       const target = this.member(workspaceId, principalId)
+      this.requireEligibleOwner(workspaceId, principalId)
       const source = this.member(workspaceId, actorId)
       const update = this.db.prepare('UPDATE memberships SET role = ? WHERE id = ?')
       update.run('owner', target.id)
       update.run('editor', source.id)
+      this.recordOperation(workspaceId, 'member.transfer', actorId, principalId)
       this.revokeIssuedInvitations(workspaceId, actorId)
     })
   }

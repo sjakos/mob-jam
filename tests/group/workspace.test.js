@@ -15,7 +15,8 @@ test('Workspace issues scoped LiveKit grants and evicts a revoked guest', {timeo
   t.after(() => host.close());
   const browser = await chromium.launch({
     executablePath:process.env.CHROMIUM_PATH || await (await import('@sparticuz/chromium')).default.executablePath(),
-    args:['--no-sandbox','--disable-features=WebRtcHideLocalIpsWithMdns'],
+    args:['--no-sandbox','--disable-features=WebRtcHideLocalIpsWithMdns',
+      '--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'],
   });
   t.after(() => browser.close());
   const owner = await browser.newPage();
@@ -50,6 +51,16 @@ test('Workspace issues scoped LiveKit grants and evicts a revoked guest', {timeo
   assert.equal((await post(guest,endpoint+'/document/apply',{leaseId:admitted.leaseId,
     operation:{id:randomUUID(),revision:1,type:'note.create',text:'Read-only guest write'}})).status(),400);
   const refreshed = await json(guest,endpoint+'/refresh',{leaseId:admitted.leaseId});
+  await owner.goto(host.url+'/media');
+  await owner.waitForFunction(() => !!globalThis.LivekitClient);
+  await owner.evaluate(async ({token,livekitUrl}) => {
+    const connection = new LivekitClient.Room();
+    window.managedFixtureSubscribed = false;
+    connection.on(LivekitClient.RoomEvent.TrackSubscribed, track => {
+      if (track.kind === 'audio') window.managedFixtureSubscribed = true;
+    });
+    await connection.connect(livekitUrl,token);
+  },{token:ownerLease.livekitToken,livekitUrl:ownerLease.livekitUrl});
   await guest.goto(host.url+'/media');
   await guest.waitForFunction(() => !!globalThis.LivekitClient);
   await guest.evaluate(async ({token,livekitUrl}) => {
@@ -57,7 +68,9 @@ test('Workspace issues scoped LiveKit grants and evicts a revoked guest', {timeo
     window.managedFixtureDisconnected = false;
     connection.on(LivekitClient.RoomEvent.Disconnected,() => { window.managedFixtureDisconnected = true; });
     await connection.connect(livekitUrl,token);
+    await connection.localParticipant.setMicrophoneEnabled(true);
   },{token:refreshed.livekitToken,livekitUrl:refreshed.livekitUrl});
+  await owner.waitForFunction(() => window.managedFixtureSubscribed);
   await json(owner,base+'/guests/revoke',{sessionId:grant.sessionId});
   await guest.waitForFunction(() => window.managedFixtureDisconnected);
   assert.equal((await post(guest,endpoint+'/heartbeat',{leaseId:admitted.leaseId})).status(),400);
