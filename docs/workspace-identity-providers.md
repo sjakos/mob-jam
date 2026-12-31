@@ -23,12 +23,12 @@ Enterprise SSO onboards a specific organization through its SAML or OIDC connect
 ## Run the WorkOS staging pilot
 
 1. In a WorkOS staging environment, configure and enable [GitHub](https://workos.com/docs/integrations/github-oauth), [Google](https://workos.com/docs/integrations/google-oauth) and [Microsoft](https://workos.com/docs/integrations/microsoft-oauth) in hosted AuthKit. If using your own provider registrations, use WorkOS's callback for each registration and keep those credentials in WorkOS. Restrict staging access to test accounts and use identity scopes only. Record how AuthKit handles multiple social identities for a single user before inviting real teams. Mob keys accounts by the broker's issuer and subject. Any linking performed by AuthKit happens upstream of Mob. [AuthKit identity linking](https://workos.com/docs/authkit/identity-linking)
-2. Register a confidential [WorkOS Connect OAuth application](https://workos.com/docs/authkit/connect/oauth) in the same staging environment. Register the exact **Mob** callback such as `https://mob-staging.example.org/auth/callback`. Verify Connect's OIDC discovery advertises the exact issuer, HTTPS authorization/token/JWKS endpoints, S256 PKCE and `client_secret_post`. Use the Connect application credentials, separate from the credentials for the three upstream providers. In the staging rehearsal, the token endpoint rejected Basic authentication and accepted the form-body method. [Connect token exchange](https://workos.com/docs/reference/workos-connect/token)
+2. Register a confidential [WorkOS Connect OAuth application](https://workos.com/docs/authkit/connect/oauth) in the same staging environment. Use the exact Mob callback `https://staging.mobmode.dev/auth/callback` for the project pilot. Verify Connect's OIDC discovery advertises the exact issuer, HTTPS authorization/token/JWKS endpoints, S256 PKCE and `client_secret_post`. Use the Connect application credentials, separate from the credentials for the three upstream providers. In the staging rehearsal, the token endpoint rejected Basic authentication and accepted the form-body method. [Connect token exchange](https://workos.com/docs/reference/workos-connect/token)
 3. Run the optional Workspace service on a separate HTTPS hostname and a fresh, disposable database. Use the [Workspace deployment runbook](workspace-deployment.md) for the proxy and secret store. Set the following on the Workspace service.
 
    ```sh
    export MOB_WORKSPACE_IDENTITY_MODE=social-pilot
-   export MOB_WORKSPACE_URL=https://mob-staging.example.org
+   export MOB_WORKSPACE_URL=https://staging.mobmode.dev
    export MOB_WORKSPACE_DB=/var/lib/mob-staging/workos-pilot.sqlite
    export MOB_OIDC_ISSUER=https://example-staging.authkit.app
    export MOB_OIDC_CLIENT_ID=your-connect-client-id
@@ -53,6 +53,8 @@ Enterprise SSO onboards a specific organization through its SAML or OIDC connect
    ```
 
 The pilot database is bound to the configured issuer and client ID. Team policy staging, enforcement, rollback and browser workspace creation are disabled. Access comes from an approved Mob invitation or operator bootstrap. The pilot ignores tenant claims and issues no new managed room guest grants. Existing Workspace deployments and account-free Mob Local use their existing sign-in and guest flows.
+
+For public staging, point `staging.mobmode.dev` to the chosen HTTPS ingress. Confirm DNS and certificate trust from outside the host and verify the ingress preserves the public Host header when forwarding to Workspace. Keep callback query strings out of ingress logs. Once the public origin responds, repeat sign-in with the exact registered callback. Confirm an uninvited session has an empty membership list and that a pilot owner receives HTTP 403 for team SSO stage and enforce requests.
 
 ### Record staging evidence
 
