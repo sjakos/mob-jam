@@ -12,9 +12,10 @@ const cookie = (res, name) => res.headers.getSetCookie().find(value =>
   value.startsWith(name + '=') && !value.startsWith(name + '=;'))?.split(';')[0]
 
 test('social pilot separates subjects and permits invitation-only workspace access', async t => {
-  const idp = await startWorkspaceIdp()
+  const idp = await startWorkspaceIdp({requireClientSecretPost:true})
   t.after(() => idp.close())
-  const host = await startWorkspace({ ...idp, database: ':memory:', port: 0, testLoopback: true, identityMode: 'social-pilot' })
+  const host = await startWorkspace({ ...idp, database: ':memory:', port: 0, testLoopback: true,
+    identityMode: 'social-pilot', clientAuthMethod:'client_secret_post' })
   t.after(() => host.close())
   const request = (path, options = {}) => fetch(host.url + path, { ...options, redirect: 'manual' })
   const post = (path, body, session) => request(path, {

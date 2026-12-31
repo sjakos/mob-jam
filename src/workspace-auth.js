@@ -14,7 +14,8 @@ function cookieValue(req, name) {
 }
 
 export async function createWorkspaceAuth({
-  publicUrl, issuer, clientId, clientSecret, store, testLoopback = false, tenantClaim = 'tid',
+  publicUrl, issuer, clientId, clientSecret, clientAuthMethod = 'client_secret_basic',
+  store, testLoopback = false, tenantClaim = 'tid',
   now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000, socialPilot = false,
 }) {
   const base = new URL(publicUrl)
@@ -22,6 +23,8 @@ export async function createWorkspaceAuth({
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/'
     || provider.username || provider.password || provider.search || provider.hash
     || !clientId || !store || typeof tenantClaim !== 'string' || !tenantClaim.length || tenantClaim.length > 4096
+    || !['client_secret_basic', 'client_secret_post'].includes(clientAuthMethod)
+    || (clientAuthMethod === 'client_secret_post' && !clientSecret)
     || !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs <= 0) {
     throw new Error('Invalid Workspace authentication configuration')
   }
@@ -37,10 +40,11 @@ export async function createWorkspaceAuth({
   const redirectUri = new URL('/auth/callback', base).href
   const execute = [oidc.enableNonRepudiationChecks]
   if (insecure) execute.push(oidc.allowInsecureRequests)
+  const authenticateClient = clientAuthMethod === 'client_secret_post' ? oidc.ClientSecretPost : oidc.ClientSecretBasic
   let config
   try {
     config = await oidc.discovery(provider, clientId, undefined,
-      clientSecret ? oidc.ClientSecretBasic(clientSecret) : oidc.None(), { execute })
+      clientSecret ? authenticateClient(clientSecret) : oidc.None(), { execute })
     const metadata = config.serverMetadata()
     if (metadata.issuer !== issuer) throw new Error('Issuer mismatch')
     for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {

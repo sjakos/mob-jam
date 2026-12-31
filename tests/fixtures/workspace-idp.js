@@ -8,7 +8,7 @@ const challenge = verifier => createHash('sha256').update(verifier).digest('base
 // A synthetic, loopback-only OIDC provider for integration tests.
 export async function startWorkspaceIdp({
   subject = 'synthetic-alex', name = 'Alex Example', email = 'alex@example.test',
-  tenant = 'tenant-a', emailVerified = true,
+  tenant = 'tenant-a', emailVerified = true, requireClientSecretPost = false,
 } = {}) {
   const defaults = { subject, name, email, tenant, emailVerified };
   let identity = { ...defaults };
@@ -75,6 +75,7 @@ export async function startWorkspaceIdp({
         const p = new URLSearchParams(body);
         let id = p.get('client_id'), password = p.get('client_secret');
         if (req.headers.authorization?.startsWith('Basic ')) {
+          if (requireClientSecretPost) return json(401, { error: 'invalid_client' });
           const basic = Buffer.from(req.headers.authorization.slice(6), 'base64').toString();
           const separator = basic.indexOf(':');
           if (separator < 0) return invalid();

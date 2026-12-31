@@ -23,7 +23,7 @@ Enterprise SSO onboards a specific organization through its SAML or OIDC connect
 ## Run the WorkOS staging pilot
 
 1. In a WorkOS staging environment, configure and enable [GitHub](https://workos.com/docs/integrations/github-oauth), [Google](https://workos.com/docs/integrations/google-oauth) and [Microsoft](https://workos.com/docs/integrations/microsoft-oauth) in hosted AuthKit. If using your own provider registrations, use WorkOS's callback for each registration and keep those credentials in WorkOS. Restrict staging access to test accounts and use identity scopes only. Record how AuthKit handles multiple social identities for a single user before inviting real teams. Mob keys accounts by the broker's issuer and subject. Any linking performed by AuthKit happens upstream of Mob. [AuthKit identity linking](https://workos.com/docs/authkit/identity-linking)
-2. Register a confidential [WorkOS Connect OAuth application](https://workos.com/docs/authkit/connect/oauth) in the same staging environment. Register the exact **Mob** callback such as `https://mob-staging.example.org/auth/callback`. Verify Connect's OIDC discovery advertises the exact issuer, HTTPS authorization/token/JWKS endpoints, S256 PKCE and `client_secret_basic`. Use the Connect application credentials, separate from the credentials for the three upstream providers. [Connect discovery](https://workos.com/docs/reference/workos-connect/metadata)
+2. Register a confidential [WorkOS Connect OAuth application](https://workos.com/docs/authkit/connect/oauth) in the same staging environment. Register the exact **Mob** callback such as `https://mob-staging.example.org/auth/callback`. Verify Connect's OIDC discovery advertises the exact issuer, HTTPS authorization/token/JWKS endpoints, S256 PKCE and `client_secret_post`. Use the Connect application credentials, separate from the credentials for the three upstream providers. In the staging rehearsal, the token endpoint rejected Basic authentication and accepted the form-body method. [Connect token exchange](https://workos.com/docs/reference/workos-connect/token)
 3. Run the optional Workspace service on a separate HTTPS hostname and a fresh, disposable database. Use the [Workspace deployment runbook](workspace-deployment.md) for the proxy and secret store. Set the following on the Workspace service.
 
    ```sh
@@ -32,6 +32,7 @@ Enterprise SSO onboards a specific organization through its SAML or OIDC connect
    export MOB_WORKSPACE_DB=/var/lib/mob-staging/workos-pilot.sqlite
    export MOB_OIDC_ISSUER=https://example-staging.authkit.app
    export MOB_OIDC_CLIENT_ID=your-connect-client-id
+   export MOB_OIDC_CLIENT_AUTH_METHOD=client_secret_post
    # Supply MOB_OIDC_CLIENT_SECRET through the service secret store.
    npm run workspace
    ```

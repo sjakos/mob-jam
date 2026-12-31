@@ -127,7 +127,7 @@ function mutation(store, path, principalId, data, checkMember) {
   return {ok:true};
 }
 
-export async function startWorkspace({database, issuer, clientId, clientSecret,
+export async function startWorkspace({database, issuer, clientId, clientSecret, clientAuthMethod,
   publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit,
   identityMode = 'oidc'} = {}) {
   if (typeof database !== 'string' || !database.trim()) throw new Error('Provide a Workspace database path');
@@ -278,7 +278,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret,
     if (origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash)
       throw new Error('Provide a bare Workspace origin');
     const workspaceAuth = await createWorkspaceAuth({
-      publicUrl:origin.origin,issuer,clientId,clientSecret,store,testLoopback,now,sessionTtlMs,tenantClaim,socialPilot,
+      publicUrl:origin.origin,issuer,clientId,clientSecret,clientAuthMethod,store,testLoopback,now,sessionTtlMs,tenantClaim,socialPilot,
     });
     store.configureIdentityMode({socialPilot,issuer,clientId});
     auth = workspaceAuth;
@@ -296,6 +296,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     const workspace = await startWorkspace({
       database:process.env.MOB_WORKSPACE_DB, issuer:process.env.MOB_OIDC_ISSUER,
       clientId:process.env.MOB_OIDC_CLIENT_ID, clientSecret:process.env.MOB_OIDC_CLIENT_SECRET,
+      clientAuthMethod:process.env.MOB_OIDC_CLIENT_AUTH_METHOD,
       publicUrl:process.env.MOB_WORKSPACE_URL, port:Number(process.env.MOB_WORKSPACE_PORT || 5190),
       testLoopback:process.env.MOB_WORKSPACE_TEST_LOOPBACK === '1',
       tenantClaim:process.env.MOB_OIDC_TENANT_CLAIM,
