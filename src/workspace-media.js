@@ -211,20 +211,21 @@
         return
       }
       if (result.livekitToken) {
-        const { Room, RoomEvent } = LivekitClient
+        const { Room, RoomEvent, TrackEvent } = LivekitClient
         s.room = new Room()
         s.room.on(RoomEvent.Disconnected, () => failed(s))
         s.room.on(RoomEvent.Reconnecting, () => failed(s))
         s.room.on(RoomEvent.TrackSubscribed, (track,_publication,participant) => {
           if (current !== s) { track.detach(); return }
           const element = track.attach()
+          // LiveKit detaches elements before it announces TrackUnsubscribed.
+          track.once(TrackEvent.ElementDetached, () => {
+            element.remove()
+            if (current === s) renderStage()
+          })
           if (track.kind === 'video') element.dataset.presenter = participant.identity
           media.append(element)
           watchTrack(track.mediaStreamTrack)
-          renderStage()
-        })
-        s.room.on(RoomEvent.TrackUnsubscribed, track => {
-          track.detach().forEach(el => el.remove())
           renderStage()
         })
         await s.room.connect(result.livekitUrl, result.livekitToken, { autoSubscribe: true })

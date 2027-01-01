@@ -5,7 +5,7 @@ import { startWorkspace } from '../../src/workspace-host.js'
 import { startWorkspaceIdp } from '../fixtures/workspace-idp.js'
 import { launchServer, url, apiSecret } from '../group/server.js'
 
-test('hosted pilot group talks and shares two screens and notes across rejoin', {
+test('self-hosted pilot group continues after the selected presenter leaves', {
   timeout: 90000, skip: !process.env.LIVEKIT_SERVER && 'Set LIVEKIT_SERVER to run the LiveKit rehearsal'
 }, async t => {
   await launchServer(t)
@@ -86,11 +86,14 @@ test('hosted pilot group talks and shares two screens and notes across rejoin', 
     await page.getByRole('button',{name:'Enable microphone'}).click()
     await page.getByRole('button',{name:'Mute microphone'}).waitFor()
   }
-  for (const page of [owner,first,second]) {
-    await page.waitForFunction(() => [...document.querySelectorAll('#managed-media audio')].filter(audio =>
-      !audio.paused && audio.srcObject?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)
-    ).length === 2)
+  function waitForVoices(page, count) {
+    return page.waitForFunction(expected => {
+      const voices = [...document.querySelectorAll('#managed-media audio')]
+      return voices.length === expected && voices.every(audio => !audio.paused &&
+        audio.srcObject?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted))
+    }, count, {timeout:15000})
   }
+  for (const page of [owner,first,second]) await waitForVoices(page,2)
   await owner.getByLabel('Note',{exact:true}).fill('Group rehearsal note')
   await owner.getByRole('button',{name:'Create note'}).click()
   for (const page of [first,second])
@@ -102,11 +105,19 @@ test('hosted pilot group talks and shares two screens and notes across rejoin', 
   await second.waitForFunction(() => document.querySelectorAll('#managed-source option').length === 2, null, {timeout:20000})
   const choices = await second.locator('#managed-source option').evaluateAll(options => options.map(o => ({value:o.value,label:o.textContent})))
   assert.equal(choices.length,2)
+  function waitForScreen(presenter) {
+    return second.waitForFunction(id => [...document.querySelectorAll('#managed-media video')].some(video =>
+      video.dataset.presenter === id && !video.hidden && !video.paused && video.videoWidth > 0 &&
+      video.srcObject?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted)),
+    presenter, {timeout:20000})
+  }
+  const ownerScreen = choices.find(choice => choice.label === 'Group Owner')
+  const guestScreen = choices.find(choice => choice.label === 'Guest One')
+  assert.ok(ownerScreen, 'Owner screen is selectable')
+  assert.ok(guestScreen, 'Guest screen is selectable')
   for (const choice of choices) {
     await second.locator('#managed-source').selectOption(choice.value)
-    await second.waitForFunction(id => [...document.querySelectorAll('#managed-media video')].some(v =>
-      v.dataset.presenter === id && !v.hidden && v.srcObject?.getVideoTracks().some(t => t.readyState === 'live' && !t.muted)),
-      choice.value, {timeout:15000})
+    await waitForScreen(choice.value)
   }
   await second.getByRole('button',{name:'Leave room'}).click()
   await second.getByText('Left room',{exact:true}).waitFor()
@@ -115,5 +126,24 @@ test('hosted pilot group talks and shares two screens and notes across rejoin', 
   await second.locator('[data-notes]').getByText('Group rehearsal note',{exact:true}).waitFor()
   await second.waitForFunction(() => document.querySelectorAll('#managed-source option').length === 2, null, {timeout:20000})
   assert.equal((await second.request.get(host.url + '/api/session')).status(),401)
-  t.diagnostic('Three isolated contexts joined hosted LiveKit; two received voice tracks per participant, roster, note sync, both selectable screens and guest rejoin verified.')
+  await second.getByRole('button',{name:'Enable microphone'}).click()
+  await second.getByRole('button',{name:'Mute microphone'}).waitFor()
+  for (const page of [first,second]) await waitForVoices(page,2)
+  await second.locator('#managed-source').selectOption(ownerScreen.value)
+  await waitForScreen(ownerScreen.value)
+  const guestNote = first.getByLabel('Note',{exact:true})
+  await guestNote.fill('Guest handoff draft')
+  await owner.getByRole('button',{name:'Leave room'}).click()
+  await owner.getByText('Left room',{exact:true}).waitFor()
+  for (const page of [first,second]) {
+    await page.waitForFunction(() => document.querySelectorAll('#managed-people li').length === 2)
+    await waitForVoices(page,1)
+  }
+  await waitForScreen(guestScreen.value)
+  assert.equal(await second.locator('#managed-media video').count(),1)
+  assert.equal(await guestNote.inputValue(),'Guest handoff draft')
+  await guestNote.fill('Guest handoff note with the surviving screen')
+  await first.getByRole('button',{name:'Create note'}).click()
+  await second.locator('[data-notes]').getByText('Guest handoff note with the surviving screen',{exact:true}).waitFor()
+  t.diagnostic('Local LiveKit verified voice, two selectable screens, guest rejoin, and continued voice, screen and note sync after the selected presenter left.')
 })
