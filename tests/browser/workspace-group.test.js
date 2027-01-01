@@ -5,7 +5,7 @@ import { startWorkspace } from '../../src/workspace-host.js'
 import { startWorkspaceIdp } from '../fixtures/workspace-idp.js'
 import { launchServer, url, apiSecret } from '../group/server.js'
 
-test('hosted pilot group shares two screens and notes across rejoin', {
+test('hosted pilot group talks and shares two screens and notes across rejoin', {
   timeout: 90000, skip: !process.env.LIVEKIT_SERVER && 'Set LIVEKIT_SERVER to run the LiveKit rehearsal'
 }, async t => {
   await launchServer(t)
@@ -26,6 +26,15 @@ test('hosted pilot group shares two screens and notes across rejoin', {
   t.after(() => browser.close())
   const contexts = await Promise.all([0,1,2].map(() => browser.newContext()))
   for (const context of contexts) await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext()
+      const tone = audio.createOscillator()
+      const output = audio.createMediaStreamDestination()
+      tone.connect(output)
+      tone.start()
+      await audio.resume()
+      return output.stream
+    }
     navigator.mediaDevices.getDisplayMedia = async () => {
       const canvas = document.createElement('canvas')
       canvas.width = 320
@@ -73,6 +82,15 @@ test('hosted pilot group shares two screens and notes across rejoin', {
   for (const page of [owner,first,second]) {
     await page.waitForFunction(() => document.querySelectorAll('#managed-people li').length === 3)
   }
+  for (const page of [owner,first,second]) {
+    await page.getByRole('button',{name:'Enable microphone'}).click()
+    await page.getByRole('button',{name:'Mute microphone'}).waitFor()
+  }
+  for (const page of [owner,first,second]) {
+    await page.waitForFunction(() => [...document.querySelectorAll('#managed-media audio')].filter(audio =>
+      !audio.paused && audio.srcObject?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)
+    ).length === 2)
+  }
   await owner.getByLabel('Note',{exact:true}).fill('Group rehearsal note')
   await owner.getByRole('button',{name:'Create note'}).click()
   for (const page of [first,second])
@@ -97,5 +115,5 @@ test('hosted pilot group shares two screens and notes across rejoin', {
   await second.locator('[data-notes]').getByText('Group rehearsal note',{exact:true}).waitFor()
   await second.waitForFunction(() => document.querySelectorAll('#managed-source option').length === 2, null, {timeout:20000})
   assert.equal((await second.request.get(host.url + '/api/session')).status(),401)
-  t.diagnostic('Three isolated contexts joined hosted LiveKit; roster, note sync, both selectable screens and guest rejoin verified.')
+  t.diagnostic('Three isolated contexts joined hosted LiveKit; two received voice tracks per participant, roster, note sync, both selectable screens and guest rejoin verified.')
 })
