@@ -47,7 +47,17 @@ fly ssh console -a mobmode-staging -C 'node /app/src/workspace-waitlist.js appro
 fly ssh console -a mobmode-staging -C 'node /app/src/workspace-waitlist.js revoke <request-id>'
 ```
 
-Tell approved users to sign in using the same verified email. The Mob approval gate also applies to identities that already exist in WorkOS. WorkOS's own AuthKit waitlist is a separate environment setting that can gate registration at the broker. [WorkOS waitlist](https://workos.com/docs/authkit/waitlist)
+WorkOS AuthKit also has its environment waitlist enabled for `mob-dev`. It gates new WorkOS accounts. The Mob approval gate also applies to identities that already exist in WorkOS. Keep automatic domain enrollment off when adding future organizations or connections. [WorkOS waitlist](https://workos.com/docs/authkit/waitlist)
+
+Use the Mob request list as the intake for approvals. After reviewing a request, approve it in Mob with the Fly command above. For a new WorkOS identity, add the same email to the broker waitlist if needed, then approve the matching entry. Use the `mob-dev` API key locally for these commands. Keep list output private.
+
+```sh
+node deploy/fly-staging/workos-waitlist.mjs list
+printf '%s\n' "$APPROVED_EMAIL" | node deploy/fly-staging/workos-waitlist.mjs add
+node deploy/fly-staging/workos-waitlist.mjs approve <entry-id>
+```
+
+WorkOS sends the invitation on approval. If the API reports `invitation_email_not_sent`, the entry is already approved. Use the WorkOS invitation resend flow instead of repeating the approval. Existing WorkOS users can select **Sign in here** on the AuthKit waitlist page and use the same verified email as their approved Mob request.
 
 ## Optional PostHog analytics
 

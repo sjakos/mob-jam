@@ -1,0 +1,12 @@
+:root {
+  --paper:#f7f7f3;
+  --surface:#fff;
+  --ink:#191a1d;
+  --quiet:#606168;
+  --line:#cdcdc8;
+  --blue:#2538e9;
+  --wash:#e9ecff;
+  --radius:5px;
+  --gutter:clamp(16px,3.2vw,62px);
+  --caption:500 11px/1.4 ui-monospace,"Liberation Mono",monospace;
+}

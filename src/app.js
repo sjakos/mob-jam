@@ -17,6 +17,7 @@ import { mountPreviews } from './preview.js';
 import { mountPrivateThread } from './private-thread.js';
 import { mountNotebook } from './notebook.js';
 import { mountStage } from './stage.js';
+import { mobMark } from './mob-artwork.js';
 import { askFromNote } from './ask-from-note.js';
 import { mountAmbient } from './ambient.js';
 import { mountFacilitator } from './live-panel.js';
@@ -51,7 +52,7 @@ const error=e=>{$('error').textContent=e?.message||String(e);};
 const safe=fn=>async e=>{try{$('error').textContent='';await fn(e);}catch(err){error(err);}};
 app.innerHTML=`
 <header>
-  <div class="brand"><svg aria-hidden="true" viewBox="0 0 48 32" width="45" fill="currentColor"><path d="M0 30V12L12 2v28zm16 0V12L28 2v28zm16 0V12L44 2v28z"/></svg><h1>Mob</h1><span class="pill">Local</span></div>
+  <div class="brand">${mobMark}<h1>Mob</h1><span class="pill">Local</span></div>
   <nav aria-label="Room"><a href="#floor">Stage</a><a href="#notebook">Notebook</a><a href="#workspace">Board</a><a href="#connections">Connect</a></nav>
   <div class="row"><span id="local-status">Saved locally</span><span id="peer-pill" role="status">No peer</span><span id="workspace-navigation"></span></div>
 </header>

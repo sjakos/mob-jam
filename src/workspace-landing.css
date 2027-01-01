@@ -1,0 +1,140 @@
+@import '/workspace-design-tokens.css';
+
+@font-face {
+  font-family:"Space Grotesk Variable";
+  src:url('/workspace-font.woff2') format('woff2');
+  font-style:normal;
+  font-weight:300 700;
+  font-display:swap;
+}
+
+:root {
+  font:450 16px/1.5 "Space Grotesk Variable",Arial,sans-serif;
+  color:var(--ink);
+  background:var(--paper);
+  accent-color:var(--blue);
+}
+
+* {box-sizing:border-box}
+body {margin:0}
+a {color:var(--blue);text-underline-offset:.18em}
+:focus-visible {outline:3px solid var(--blue);outline-offset:3px}
+
+.landing-header {
+  min-height:76px;
+  border-bottom:1px solid var(--line);
+  padding-inline:var(--gutter);
+  display:flex;
+  align-items:center;
+}
+.landing-brand {
+  display:inline-flex;
+  min-height:44px;
+  align-items:center;
+  gap:10px;
+  color:var(--ink);
+  font-size:1.35rem;
+  font-weight:650;
+  letter-spacing:-.055em;
+  text-decoration:none;
+}
+.landing-brand svg {color:var(--blue);width:35px}
+.landing-layout {
+  display:grid;
+  grid-template-columns:minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items:start;
+  gap:clamp(32px,6vw,104px);
+  max-width:1600px;
+  margin-inline:auto;
+  padding:clamp(42px,8vw,126px) var(--gutter) 56px;
+}
+.landing-intro h1 {
+  max-width:11ch;
+  margin:0;
+  font-size:clamp(3rem,6.3vw,7.25rem);
+  line-height:.95;
+  letter-spacing:-.079em;
+  font-weight:650;
+  text-wrap:balance;
+}
+.landing-summary {
+  max-width:34ch;
+  color:var(--quiet);
+  font-size:clamp(1.06rem,1.65vw,1.35rem);
+  margin:18px 0 30px;
+}
+.landing-waitlist {border-top:1px solid var(--line);padding-block:20px 16px}
+.landing-waitlist h2 {font-size:1.25rem;letter-spacing:-.035em;margin:0}
+.landing-waitlist p {margin:5px 0 12px;color:var(--quiet)}
+.landing-waitlist [role=status] {padding:8px 12px;background:var(--wash);color:var(--ink)}
+.landing-waitlist form {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:end;
+}
+.landing-waitlist label {display:grid;flex:1 1 11rem;gap:4px}
+input,button {font:inherit}
+.landing-waitlist input {
+  border:1px solid var(--quiet);
+  background:var(--surface);
+  color:var(--ink);
+  width:100%;
+  min-height:44px;
+  padding:8px 10px;
+  border-radius:var(--radius);
+}
+.landing-primary {
+  cursor:pointer;
+  border:1px solid var(--ink);
+  border-radius:var(--radius);
+  background:var(--ink);
+  color:var(--surface);
+  min-height:44px;
+  padding:8px 13px;
+  font-weight:600;
+}
+.landing-primary:hover {background:var(--blue);border-color:var(--blue)}
+.landing-entry {display:flex;flex-wrap:wrap;gap:0 16px}
+.landing-entry a,.landing-entry button {
+  display:inline-flex;
+  min-height:44px;
+  align-items:center;
+  gap:5px;
+  border:0;
+  padding:0;
+  background:none;
+  color:var(--blue);
+  text-decoration:underline;
+  text-underline-offset:.18em;
+  cursor:pointer;
+  font-size:.9rem;
+}
+.landing-preview {
+  margin:0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(8.8rem, .47fr);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  overflow:hidden;
+}
+.landing-preview-stage {background:var(--blue);color:var(--surface);display:grid;align-content:space-between;min-height:250px}
+.landing-preview-stage span,.landing-preview-notes span,.landing-preview figcaption {font:var(--caption);text-transform:uppercase;letter-spacing:.06em}
+.landing-preview-stage span {padding:18px 16px 0}
+.landing-preview-stage svg {width:100%;display:block;stroke-width:1.35}
+.landing-preview-notes {padding:16px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
+.landing-preview-notes span {color:var(--quiet)}
+.landing-preview-notes strong {font-size:1.15rem;line-height:1.25}
+.landing-preview-notes span:nth-of-type(2) {border-top:1px solid var(--line);margin-top:12px;padding-top:12px;color:var(--blue)}
+.landing-preview-notes p {margin:0;font-size:.875rem}
+.landing-preview figcaption {grid-column:1/-1;border-top:1px solid var(--line);color:var(--quiet);padding:9px 16px}
+
+@media (max-width:880px) {
+  .landing-layout {grid-template-columns:1fr;max-width:700px}
+  .landing-intro h1 {font-size:clamp(3rem,10vw,5.5rem)}
+}
+@media (max-width:410px) {
+  .landing-preview {grid-template-columns:1fr}
+  .landing-preview-stage {min-height:0}
+  .landing-preview-notes {border-top:1px solid var(--line)}
+}

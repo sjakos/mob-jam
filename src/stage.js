@@ -2,18 +2,7 @@ import posthog from 'posthog-js';
 import './stage.css';
 import { mountGestures } from './gestures.js';
 import './gestures.css';
-
-// A stack of tilted rings forms the idle slate. No playback or network required.
-function signalArtwork() {
-  return Array.from({ length: 68 }, (_, i) => {
-    const t = i / 67;
-    const x = 167 + 466 * t;
-    const y = 225 - 57 * Math.sin(2 * Math.PI * t);
-    const tilt = -34 + 78 * t;
-    const radius = 106 + 32 * Math.cos(2 * Math.PI * t);
-    return `<ellipse rx="68" ry="${radius}" transform="translate(${x} ${y}) rotate(${tilt})"/>`;
-  }).join('');
-}
+import { signalArtwork } from './mob-artwork.js';
 
 /** Mount a private, live screen stage. Only explicitly approved frames enter the notebook. */
 export function mountStage(container, { getPeer, notebook, group }) {

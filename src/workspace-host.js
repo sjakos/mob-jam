@@ -8,6 +8,7 @@ import { WorkspaceStore } from './workspace-store.js';
 import { createWorkspaceAuth } from './workspace-auth.js';
 import { createWorkspaceAccess } from './workspace-access.js';
 import { WorkspaceAdmission } from './workspace-admission.js';
+import { mobMark, signalArtwork } from './mob-artwork.js';
 import { redeemGuest, roomOperation } from './workspace-room-api.js';
 import { createWorkspaceDocumentApi, documentPath, claimPath, WorkspaceDocumentRouteError } from './workspace-document-api.js';
 
@@ -61,22 +62,41 @@ function page(account, memberships, selected, rooms, socialPilot, requireApprova
   if (!account) return `<!doctype html>
   <html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Mob Mode · Workspace</title><link rel="stylesheet" href="/workspace.css">
-    <body class="workspace-landing"><header>Mob Mode</header>
-    <main>
+    <title>Mob Mode · Workspace</title><link rel="stylesheet" href="/workspace-landing.css">
+    <body class="workspace-landing">
+    <header class="landing-header"><a class="landing-brand" href="/">${mobMark}<span>Mob Mode</span></a></header>
+    <main class="landing-layout">
+      <div class="landing-intro">
       <h1>Work through it together.</h1>
       <p class="landing-summary">Share a screen, talk through decisions, and bring your own agents into the same room.</p>
-      ${requireApproval ? `<section aria-label="Workspace waitlist">
-        <p>Workspace accounts are approved individually. Request access with the email you plan to use to sign in.</p>
+      ${requireApproval ? `<section class="landing-waitlist" aria-labelledby="waitlist-title">
+        <h2 id="waitlist-title">Request Workspace access</h2>
+        <p id="waitlist-help">Accounts are approved individually. Use the email you plan to sign in with.</p>
         ${waitlistStatus === 'requested' ? '<p role="status">Your request has been received.</p>' : ''}
         ${waitlistStatus === 'approval-required' ? '<p role="status">This sign-in requires owner approval and a verified email.</p>' : ''}
         <form method="post" action="/waitlist">
-          <label>Email <input type="email" name="email" autocomplete="email" required maxlength="254"></label>
-          <button>Request access</button>
+          <label>Email <input type="email" name="email" autocomplete="email" aria-describedby="waitlist-help" required maxlength="254"></label>
+          <button class="landing-primary">Request access</button>
         </form>
       </section>` : ''}
-      <form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>
-      <a href="/media">Join with a room invitation</a>
+      <div class="landing-entry">
+        <form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>
+        <a href="/media">Join with a room invitation <span aria-hidden="true">↗</span></a>
+      </div>
+      </div>
+      <figure class="landing-preview" aria-label="Example Mob room">
+        <div class="landing-preview-stage">
+          <span>Shared stage</span>
+          <svg viewBox="0 0 800 450" aria-hidden="true" fill="none" stroke="currentColor">${signalArtwork()}</svg>
+        </div>
+        <div class="landing-preview-notes">
+          <span>Shared notes</span>
+          <strong>Review the checkout flow</strong>
+          <span>Agent review</span>
+          <p>Compare the two ways to recover from a failed payment.</p>
+        </div>
+        <figcaption>Example room</figcaption>
+      </figure>
     </main></body></html>`;
   const contents = `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
       <form method="post" action="/auth/logout"><button>Sign out</button></form>
@@ -112,21 +132,13 @@ const css = `
   summary {cursor:pointer;font-weight:600}
   button {background:#191a1d;color:white;cursor:pointer}
   :focus-visible {outline:3px solid #2538e9;outline-offset:3px}
-  .workspace-landing {
-    min-height:100svh;box-sizing:border-box;display:grid;grid-template-rows:auto 1fr;
-    background:#151821;color:#f4f2e9;padding:clamp(24px,6vw,96px);
-  }
-  .workspace-landing header {font-weight:650;letter-spacing:-.03em;font-size:1.2rem}
-  .workspace-landing main {width:100%;max-width:1100px;margin:auto}
-  .workspace-landing h1 {
-    max-width:11ch;margin:0;font-size:clamp(3rem,10vw,8rem);
-    line-height:.98;letter-spacing:-.075em;font-weight:680;text-wrap:balance;
-  }
-  .landing-summary {max-width:39ch;color:#c5c8d2;font-size:clamp(1rem,2.3vw,1.35rem);margin-block:1.5rem 2rem}
-  .workspace-landing button {background:#ebf796;color:#151821;border:0;padding:.75rem 1.1rem;font-weight:650}
-  .workspace-landing a {color:#e0e2e7;text-underline-offset:.2em}
-  .workspace-landing :focus-visible {outline-color:#ebf796}
 `;
+
+const landingAssets = new Map([
+  ['/workspace-landing.css', ['text/css; charset=utf-8',new URL('./workspace-landing.css',import.meta.url)]],
+  ['/workspace-design-tokens.css', ['text/css; charset=utf-8',new URL('./design-tokens.css',import.meta.url)]],
+  ['/workspace-font.woff2', ['font/woff2',new URL('../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2',import.meta.url)]],
+]);
 
 function createLandingAnalytics(token, region) {
   if (!token) return () => {};
@@ -253,7 +265,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
     res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('X-Content-Type-Options','nosniff');
     const authorizationOrigin = auth?.authorizationOrigin ?? '';
-    res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' ${livekitOrigin} ${livekitHttp}; form-action 'self' ${authorizationOrigin}; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self' ${livekitOrigin} ${livekitHttp}; form-action 'self' ${authorizationOrigin}; frame-ancestors 'none'; base-uri 'none'`);
     try {
       if (origin && redirectHosts.includes(req.headers.host) && ['GET','HEAD'].includes(req.method)) {
         res.writeHead(302,{Location:workspaceAliasDestination(req.url,origin),'Referrer-Policy':'no-referrer'});
@@ -304,6 +316,12 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       if (req.method === 'GET' && url.pathname === '/workspace.css') {
         res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});
         return res.end(css);
+      }
+      if (req.method === 'GET' && landingAssets.has(url.pathname)) {
+        const [type,file] = landingAssets.get(url.pathname);
+        const bytes = await readFile(file);
+        res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=300'});
+        return res.end(bytes);
       }
       const principalId = auth.principal(req);
       const account = principalId && store.getPrincipal(principalId);

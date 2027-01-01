@@ -30,6 +30,10 @@ Use locally bundled Space Grotesk for reading and controls. Use `--caption` for 
 - Write controls as verbs with an object. Pair state colors with text. For errors, explain what failed and give a recovery step. Keep session details and long setup instructions in Connect.
 - Use borders and space to group controls. Avoid stacking panels inside panels, decorative status chips and generic AI symbols. Use motion only to clarify a state change. Honor reduced motion.
 
+## Hosted entry
+
+Use the same paper canvas, blue signal, Space Grotesk type and three-bar mark on the hosted Workspace entry. Lead with a plain description of the shared room and place access requests ahead of account and guest entry links. An example stage can sit beside a brief notebook excerpt on wide screens. Stack it below the access actions on narrow screens so the example never blocks signup or navigation. Label the preview as an example and use synthetic content.
+
 ## Review a change
 
 1. Run `npm run build` and `TEST_WEBRTC=1 npm run test:browser`. Run the [LiveKit rehearsal](livekit-rooms.md) for changes affecting room controls. The layout test covers 320, 390, 920 and 1440 CSS pixels.
