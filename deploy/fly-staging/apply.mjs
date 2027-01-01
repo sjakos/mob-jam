@@ -4,7 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 
 const app = 'mobmode-staging'
 const hostname = 'staging.mobmode.dev'
-const config = 'deploy/fly-staging/fly.toml'
+const config = 'fly.staging.toml'
 const root = resolve(import.meta.dirname, '../..')
 const fly = process.env.FLYCTL || 'fly'
 const organization = process.env.FLY_ORG
@@ -92,7 +92,7 @@ try {
   run(fly, ['secrets','import','--stage','--app',app], {
     input:workspaceEnv.map(name => name + '=' + process.env[name]).join('\n') + '\n',
   })
-  run(fly, ['deploy','--app',app,'--config',config,'--remote-only','--depot=true','--depot-scope','app',
+  run(fly, ['deploy',root,'--app',app,'--config',resolve(root,config),'--remote-only','--depot=true','--depot-scope','app',
     '--ha=false','--strategy','immediate','--yes'])
   checkInventory()
   const certificates = readFly('certs','list','--app',app)
