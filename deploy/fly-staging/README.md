@@ -70,3 +70,11 @@ These events count browser navigations on the public Workspace landing and succe
 Additional hosted Workspace events record outcomes and room transport categories with anonymous IDs. Local gateway AI traces contain model, timing and outcome metadata. Browser analytics record explicit feature events when configured. Prompts, summaries, session replay, room content, and automatically captured exceptions are excluded.
 
 Finish the [WorkOS staging verification](../../docs/workspace-identity-providers.md) with interactive provider sign-ins. Team SSO stays disabled until the expected organization and enterprise connection are verified for the same sign-in.
+
+## Hosted rooms and agents
+
+The deployed Workspace opens rooms, presents live media, and stores the shared notebook. Owner-issued guest invitations are scoped to one room. Two-person rooms use direct WebRTC with the configured Cloudflare STUN endpoint. A supported direct path still depends on the participants’ networks. [Cloudflare STUN endpoint](https://developers.cloudflare.com/realtime/turn/)
+
+For group rooms, supply `MOB_WORKSPACE_LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` through the Fly secret store. Use a dedicated LiveKit project and keep its signing credentials server-side. Once configured, Workspace owners can create a LiveKit room. The Fly app issues short room credentials for admitted participants. [LiveKit project keys](https://docs.livekit.io/reference/api/projects/keys/)
+
+Participant agents connect from external machines using the scoped HTTPS MCP connection from their accepted task. Fly runs the room service and MCP gateway. See the [hosted room workflow](../../docs/workspace-sign-in.md#collaborate-in-your-browser).

@@ -18,7 +18,7 @@
         <button>Create member invitation</button>
       </form>
     </section>
-    <section><h3>Rooms</h3><ul data-rooms></ul>
+    <section><h3>Create a room</h3>
       <form data-room>
         <label>Room name <input name="name" required maxlength="100"></label>
         <label>Transport <select name="transport"><option value="direct">Direct</option><option value="livekit">LiveKit</option></select></label>
@@ -46,7 +46,6 @@
       <label>Code <input data-code readonly autocomplete="off"></label>
       <button type="button" data-dismiss>Dismiss code</button>
     </section>
-    ${socialPilot ? '<p>Team SSO and new room guest grants are disabled during the social sign-in pilot.</p>' : ''}
     <section ${socialPilot ? 'hidden' : ''}><h3>Single sign-on</h3>
       <p data-policy></p>
       <form data-stage>
@@ -81,7 +80,7 @@
       find('[data-enforce]').disabled = !view?.policy?.staged
       find('[data-rollback]').disabled = !view?.policy?.canRollback
       find('[data-room] option[value=livekit]').disabled = !view?.livekit
-      find('[data-guest] button').disabled = !view?.policy?.active?.allowGuests || !view?.rooms?.length
+      find('[data-guest] button').disabled = !view?.roomGuestsAllowed || !view?.rooms?.length
       for (const button of root.querySelectorAll('form button')) {
         if (!view) button.disabled = true
       }
@@ -141,13 +140,13 @@
       guests.append(row)
     }
     if (!guests.childElementCount) guests.append(element('li', 'No guest sessions available.'))
-    const rooms = find('[data-rooms]')
+    const rooms = document.querySelector('[data-rooms]')
     rooms.replaceChildren()
     for (const item of view.rooms || []) {
       const row = element('li')
       const link = element('a', item.name || item.id)
       link.href = '/media?' + new URLSearchParams({workspaceId, roomId:item.id})
-      row.append(link, element('span', ' · ' + item.transport))
+      row.append(link, element('span', item.transport === 'direct' ? 'Two-person room' : 'Group room'))
       rooms.append(row)
     }
     if (!rooms.childElementCount) rooms.append(element('li', 'No rooms available.'))
@@ -195,7 +194,8 @@
     view = null
     clearCode()
     policyInitialized = false
-    for (const selector of ['[data-rooms]', '[data-members]', '[data-guests]', '[data-audit]', '[data-activity]'])
+    document.querySelector('[data-rooms]').replaceChildren()
+    for (const selector of ['[data-members]', '[data-guests]', '[data-audit]', '[data-activity]'])
       find(selector).replaceChildren()
     find('[data-policy]').textContent = 'Access unavailable. Sign in again to continue.'
   }

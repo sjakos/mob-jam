@@ -11,7 +11,7 @@ const transitions = {
   dismissed: [],
 }
 const fields = {
-  'note.create': ['text', 'label'],
+  'note.create': ['text', 'label', 'kind', 'parentId', 'reference'],
   'task.create': ['title', 'noteId'],
   'task.assign': ['taskId', 'assignee'],
   'task.accept': ['taskId'],
@@ -42,6 +42,11 @@ export class WorkspaceDocuments {
         fingerprint TEXT NOT NULL,
         PRIMARY KEY (workspace_id, room_id, operation_id)
       );
+      CREATE TABLE IF NOT EXISTS workspace_agent_results (
+        workspace_id TEXT NOT NULL, room_id TEXT NOT NULL, task_id TEXT NOT NULL,
+        task_revision INTEGER NOT NULL, result TEXT NOT NULL, worker TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, room_id, task_id, task_revision)
+      );
     `)
   }
 
@@ -65,7 +70,33 @@ export class WorkspaceDocuments {
 
   read(workspaceId, roomId, actor) {
     this.authorize(workspaceId, roomId, actor)
-    return this.snapshot(workspaceId, roomId)
+    const doc = this.snapshot(workspaceId, roomId)
+    const results = this.db.prepare(`SELECT task_id, task_revision, result, worker FROM workspace_agent_results
+      WHERE workspace_id = ? AND room_id = ? ORDER BY task_revision`).all(workspaceId, roomId)
+    for (const row of results) {
+      const task = doc.tasks.find(t => t.id === row.task_id)
+      if (task) task.agentResult = { revision: row.task_revision, result: row.result, worker: row.worker }
+    }
+    return doc
+  }
+
+  // The gateway revalidates its live grant inside this synchronous transaction.
+  submitAgentResult(workspaceId, roomId, taskId, revision, result, worker, validate) {
+    string(result, 8192)
+    if (!['hermes','codex'].includes(worker)) throw new Error('Invalid worker')
+    return this.store.transaction(() => {
+      if (!validate()) throw new Error('Grant unavailable')
+      const previous = this.db.prepare(`SELECT result, worker FROM workspace_agent_results
+        WHERE workspace_id = ? AND room_id = ? AND task_id = ? AND task_revision = ?`)
+        .get(workspaceId, roomId, taskId, revision)
+      if (previous) {
+        if (previous.result !== result || previous.worker !== worker) throw new Error('Result already submitted')
+      } else {
+        this.db.prepare('INSERT INTO workspace_agent_results VALUES (?, ?, ?, ?, ?, ?)')
+          .run(workspaceId, roomId, taskId, revision, result, worker)
+      }
+      return { taskId, revision, submitted: true }
+    })
   }
 
   apply(workspaceId, roomId, actor, request) {
@@ -100,7 +131,22 @@ export class WorkspaceDocuments {
       switch (request.type) {
         case 'note.create': {
           const note = { id: randomUUID(), text: string(request.text), author, createdAt: now }
-          if (request.label !== undefined) note.label = string(request.label, 128)
+          const parent = request.parentId === undefined ? null :
+            doc.notes.find(value => value.id === string(request.parentId,256))
+          if (request.parentId !== undefined && !parent) throw new Error('Unknown parent note')
+          if (parent) note.parentId = parent.id
+          const label = request.label === undefined ? parent?.label : request.label
+          if (label !== undefined) note.label = string(label,128)
+          if (request.kind !== undefined) {
+            if (!['note','question','decision','evidence'].includes(request.kind)) throw new Error('Invalid note kind')
+            note.kind = request.kind
+          }
+          if (request.reference !== undefined) {
+            const reference = new URL(string(request.reference,2048))
+            if (reference.protocol !== 'https:' || reference.username || reference.password)
+              throw new Error('Reference must be an HTTPS URL without credentials')
+            note.reference = reference.href
+          }
           doc.notes.push(note)
           break
         }

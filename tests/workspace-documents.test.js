@@ -64,6 +64,22 @@ test('assignment cannot forge acceptance or authorship', t => {
   assert.equal(apply(guest, 'task.transition', { taskId: task.id, status: 'resolved' }).tasks[0].status, 'resolved')
 })
 
+test('decisions can reply to evidence within their room and inherit its topic', t => {
+  const {docs,ws,actor} = fixture(t)
+  const evidence = docs.apply(ws,'room-a',actor,{
+    id:'evidence',revision:0,type:'note.create',text:'Review this recording',kind:'evidence',
+    label:'Checkout',reference:'https://example.test/reviews/checkout',
+  }).notes[0]
+  const decision = {id:'decision',revision:0,type:'note.create',text:'Keep the cart',kind:'decision',parentId:evidence.id}
+  assert.throws(() => docs.apply(ws,'room-b',actor,decision),/Unknown parent/)
+  assert.throws(() => docs.apply(ws,'room-a',actor,{...decision,revision:1,reference:'javascript:alert(1)'}),/HTTPS URL/)
+  const saved = docs.apply(ws,'room-a',actor,{...decision,revision:1}).notes[1]
+  assert.equal(saved.parentId,evidence.id)
+  assert.equal(saved.kind,'decision')
+  assert.equal(saved.label,'Checkout')
+  assert.equal(docs.read(ws,'room-a',actor).notes[0].reference,'https://example.test/reviews/checkout')
+})
+
 test('retries are idempotent and stale offline writes fail without mutation', t => {
   const { docs, ws, actor, editor } = fixture(t)
   const op = { id: 'one', revision: 0, type: 'note.create', text: 'First' }

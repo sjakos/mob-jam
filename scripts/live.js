@@ -9,7 +9,7 @@ import { createFixtureRepo } from '../src/fixture-repo.js';
 const run = promisify(execFile);
 const prompt = 'Use only mob MCP tools. Call list_assignments. For your single assignment call report_assignment with its id as invocationId and status running. Read agent_context and suggest one concrete improvement for the assigned object. Call report_assignment with that invocationId, status completed and artifact {kind:"review",summary:your suggestion}. Then stop. Do not run shell commands or read files.';
 
-export async function withWorkers(url, tokens, adapter, execute, { role, instruction = prompt } = {}) {
+export async function withWorkers(url, tokens, adapter, execute, { role, instruction = prompt, enabledTools } = {}) {
   const repo = await createFixtureRepo();
   let profile;
   try {
@@ -22,8 +22,7 @@ export async function withWorkers(url, tokens, adapter, execute, { role, instruc
         mob: { url, trust: 'full', headers: { Authorization: 'Bearer ${MOB_TOKEN}' } },
       }}), {mode: 0o600});
     }
-    const tools = ['list_assignments', 'agent_context', 'report_assignment'];
-    if (role) tools.push('create_view');
+    const tools = enabledTools ?? ['list_assignments', 'agent_context', 'report_assignment', ...(role ? ['create_view'] : [])];
     const jobs = [
       ['hermes', ['chat', '-Q', '--oneshot', '--max-turns', '8', '-t', 'mob', '-q', instruction],
         { HERMES_HOME: profile, MOB_TOKEN: tokens['agent-alpha'] }],

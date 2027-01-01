@@ -105,7 +105,8 @@ test('Local opens without sign-in and Workspace signs in on a separate hostname'
   await page.getByRole('link',{name:'Review room'}).waitFor();
 
   await member.getByRole('link',{name:'Review room'}).click();
-  assert.equal(await member.getByLabel('Room ID').inputValue(),roomUrl.searchParams.get('roomId'));
+  assert.equal(await member.locator('input[name="roomId"]').inputValue(),roomUrl.searchParams.get('roomId'));
+  await member.getByRole('heading',{name:'Review room',exact:true}).waitFor();
   const reviewer = admin.members.find(account => account.name === 'Reviewer');
   workspace.store.removeMember(admin.principalId,workspaceId,reviewer.principalId);
   const access = await member.goto(workspace.url + '/?workspace=' + workspaceId);

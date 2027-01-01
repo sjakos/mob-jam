@@ -11,6 +11,7 @@ import { WorkspaceAdmission } from './workspace-admission.js';
 import { mobMark, signalArtwork } from './mob-artwork.js';
 import { redeemGuest, roomOperation } from './workspace-room-api.js';
 import { createWorkspaceDocumentApi, documentPath, claimPath, WorkspaceDocumentRouteError } from './workspace-document-api.js';
+import { createWorkspaceMcp, hostedMcpGrantPath, hostedMcpPath } from './workspace-mcp.js';
 
 const escape = text => String(text ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
@@ -37,11 +38,10 @@ async function readBody(req) {
 }
 
 function roomLinks(workspaceId, rooms) {
-  if (!rooms.length) return '<p>No rooms yet.</p>';
-  return `<ul>${rooms.map(room => {
+  return `<ul class="room-list" data-rooms>${rooms.length ? rooms.map(room => {
     const query = new URLSearchParams({workspaceId, roomId:room.id});
-    return `<li><a href="/media?${escape(query)}">${escape(room.name)}</a> · ${escape(room.transport)}</li>`;
-  }).join('')}</ul>`;
+    return `<li><a href="/media?${escape(query)}">${escape(room.name)}</a><span>${room.transport === 'direct' ? 'Two-person room' : 'Group room'}</span></li>`;
+  }).join('') : '<li>No rooms yet.</li>'}</ul>`;
 }
 
 function workspaceAliasDestination(requestTarget, origin) {
@@ -98,25 +98,31 @@ function page(account, memberships, selected, rooms, socialPilot, requireApprova
         <figcaption>Example room</figcaption>
       </figure>
     </main></body></html>`;
-  const contents = `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
-      <form method="post" action="/auth/logout"><button>Sign out</button></form>
+  const contents = `
+      <aside class="workspace-account" aria-label="Account">
       <h2>Your workspaces</h2>
       <nav aria-label="Your workspaces"><ul>${memberships.map(member => `<li>
         <a href="/?workspace=${escape(member.workspaceId)}"${member === selected ? ' aria-current="page"' : ''}>${escape(member.name)} · ${escape(member.role)}</a></li>`).join('')}</ul></nav>
-      ${selected ? `<section aria-labelledby="workspace-title"><h2 id="workspace-title">${escape(selected.name)}</h2>
+      <p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
+      <form method="post" action="/auth/logout"><button>Sign out</button></form></aside>
+      <div class="workspace-rooms">
+      ${selected ? `<section aria-labelledby="workspace-title"><h1 id="workspace-title">${escape(selected.name)}</h1>
+        <h2>Rooms</h2>${roomLinks(selected.workspaceId, rooms)}
         ${selected.role === 'owner'
-          ? `<section id="workspace-admin" data-workspace-id="${escape(selected.workspaceId)}"${socialPilot ? ' data-social-pilot' : ''} aria-label="Workspace administration"></section>`
-          : `<h3>Rooms</h3>${roomLinks(selected.workspaceId, rooms)}`}
-      </section>` : ''}
-      ${socialPilot ? '<p>Membership in the social sign-in pilot is by invitation.</p>' :
+          ? `<details class="workspace-management"${rooms.length ? '' : ' open'}><summary>Manage Workspace</summary>
+            <section id="workspace-admin" data-workspace-id="${escape(selected.workspaceId)}"${socialPilot ? ' data-social-pilot' : ''} aria-label="Workspace administration"></section></details>`
+          : ''}
+      </section>` : '<h1>Mob Workspace</h1><p>Rooms appear here when you join a Workspace.</p>'}
+      ${socialPilot ? '' :
         '<form method="post" action="/workspaces"><label>Workspace name <input required name="name" maxlength="100"></label><button>Create workspace</button></form>'}
       <form method="post" action="/invitations/accept"><label>Membership invitation <input required name="token" type="password" autocomplete="off"></label>
-      <button>Accept invitation</button></form>`;
+      <button>Accept invitation</button></form>
+      <p><a href="/media">Join with a room invitation</a></p></div>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Mob Workspace</title><link rel="stylesheet" href="/workspace.css">
+    <title>Mob Workspace</title><link rel="stylesheet" href="/workspace-ui.css">
     ${selected?.role === 'owner' ? '<script defer src="/workspace-admin.js"></script>' : ''}
-    <main><h1>Mob Workspace</h1>${contents}<p><a href="/media">Join a managed media room</a></p></main></html>`;
+    <body>${workspaceHeader('/')}<main class="workspace-home">${contents}</main></body></html>`;
 }
 const css = `
   :root {font:16px/1.5 system-ui,sans-serif;background:#f7f7f3;color:#191a1d}
@@ -134,8 +140,9 @@ const css = `
   :focus-visible {outline:3px solid #2538e9;outline-offset:3px}
 `;
 
-const landingAssets = new Map([
+const workspaceAssets = new Map([
   ['/workspace-landing.css', ['text/css; charset=utf-8',new URL('./workspace-landing.css',import.meta.url)]],
+  ['/workspace-ui.css', ['text/css; charset=utf-8',new URL('./workspace-ui.css',import.meta.url)]],
   ['/workspace-design-tokens.css', ['text/css; charset=utf-8',new URL('./design-tokens.css',import.meta.url)]],
   ['/workspace-font.woff2', ['font/woff2',new URL('../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2',import.meta.url)]],
 ]);
@@ -175,30 +182,55 @@ function createWorkspacePostHog(token, region) {
   return new PostHog(token, {host:'https://' + region + '.i.posthog.com', logs:{serviceName:'mob-workspace'}});
 }
 
-function mediaPage(livekit, {workspaceId, roomId}) {
+function workspaceHeader(href, links = '') {
+  return `<header class="workspace-bar"><a class="workspace-brand" href="${escape(href)}">${mobMark}<span>Mob Mode</span></a>${links}</header>`;
+}
+
+function mediaPage(livekit, {workspaceId, roomId, roomName, stunUrl}) {
+  const ids = workspaceId && roomId;
+  const back = roomName ? '/?workspace=' + workspaceId : '/';
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Workspace media room</title><link rel="stylesheet" href="/workspace.css">
+    <title>${escape(roomName || 'Join a room')} · Mob Mode</title><link rel="stylesheet" href="/workspace-ui.css">
     ${livekit ? '<script defer src="/workspace-livekit.js"></script>' : ''}
     <script defer src="/workspace-documents-panel.js"></script>
     <script defer src="/workspace-media.js"></script>
-    <main><a href="/">Workspace</a><h1>Media room</h1>
-    <p>Members can view the room’s saved history. Guests only receive the access granted by their invitation. Agent execution requires approval through the participant’s own gateway.</p>
-    <form id="managed-room">
-      <label>Workspace ID <input name="workspaceId" autocomplete="off" value="${escape(workspaceId)}"></label>
-      <label>Room ID <input name="roomId" autocomplete="off" value="${escape(roomId)}"></label>
-      <label>Guest invitation <input name="invitation" type="password" autocomplete="off"></label>
-      <button type="submit">Join room</button>
-    </form>
-    <p id="managed-status" role="status"></p>
-    <div class="media-controls">
-      <button type="button" id="managed-mic" disabled>Join microphone</button>
-      <button type="button" id="managed-share" disabled>Share screen</button>
-      <button type="button" id="managed-leave" disabled>Leave room</button>
-    </div>
-    <div id="managed-media"></div>
-    <section id="managed-documents" hidden></section>
-    </main></html>`;
+    <body>${workspaceHeader(back,'<nav aria-label="Room"><a href="#room-notebook">Notebook</a></nav>')}
+    <main class="workspace-room">
+      <div class="room-heading">
+        <h1>${escape(roomName || 'Mob room')}</h1>
+        <ul id="managed-people" aria-label="People in this room"></ul>
+      </div>
+      <section class="room-stage" aria-labelledby="stage-title">
+        <div class="stage-bar"><h2 id="stage-title">Shared stage</h2><p id="managed-status" role="status">Ready to join</p>
+          <label id="managed-source-label" hidden>Watch screen <select id="managed-source"></select></label>
+          <button type="button" id="managed-focus" aria-pressed="false">Focus stage</button>
+        </div>
+        <div class="hosted-stage-screen">
+          <div id="managed-empty">
+            <svg viewBox="0 0 800 450" aria-hidden="true" fill="none" stroke="currentColor">${signalArtwork()}</svg>
+            <p>No screen shared</p>
+          </div>
+          <div id="managed-media"></div>
+          <video id="managed-preview" aria-label="Your shared screen" muted autoplay playsinline hidden></video>
+        </div>
+        <form id="managed-room"${stunUrl ? ` data-stun-url="${escape(stunUrl)}"` : ''}>
+          ${ids ? `<input type="hidden" name="workspaceId" value="${escape(workspaceId)}"><input type="hidden" name="roomId" value="${escape(roomId)}">` :
+            '<label>Workspace ID <input name="workspaceId" autocomplete="off"></label><label>Room ID <input name="roomId" autocomplete="off"></label>'}
+          ${roomName ? '' : '<label>Guest invitation <input name="invitation" type="password" autocomplete="off"></label>'}
+          <button type="submit" class="room-primary">Join room</button>
+        </form>
+        <div class="media-controls">
+          <button type="button" id="managed-mic" disabled>Enable microphone</button>
+          <button type="button" id="managed-share" disabled>Share screen</button>
+          <button type="button" id="managed-leave" disabled>Leave room</button>
+        </div>
+      </section>
+      <aside class="room-notebook" id="room-notebook" aria-label="Notebook" tabindex="-1">
+        <p id="managed-notebook-hint">Join the room to open its shared notes and tasks.</p>
+        <section id="managed-documents" hidden></section>
+      </aside>
+    </main></body></html>`;
 }
 
 function mutation(store, path, principalId, data, checkMember) {
@@ -225,12 +257,14 @@ function mutation(store, path, principalId, data, checkMember) {
 export async function startWorkspace({database, issuer, clientId, clientSecret, clientAuthMethod,
   publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit,
   identityMode = 'oidc', listenHost = '127.0.0.1', redirectHosts = [], posthogToken, posthogRegion,
-  requireApproval = false} = {}) {
+  requireApproval = false, pilotRoomGuests = false, stunUrl} = {}) {
   if (typeof database !== 'string' || !database.trim()) throw new Error('Provide a Workspace database path');
   if (!['127.0.0.1','0.0.0.0'].includes(listenHost) ||
     (listenHost === '0.0.0.0' && (!publicUrl || new URL(publicUrl).protocol !== 'https:' || testLoopback)))
     throw new Error('External Workspace listeners require an explicit HTTPS origin');
   if (!['oidc','social-pilot'].includes(identityMode)) throw new Error('Invalid Workspace identity mode');
+  if (stunUrl && !/^stuns?:[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(stunUrl))
+    throw new Error('Invalid Workspace STUN server');
   if (redirectHosts.length && (!publicUrl || new URL(publicUrl).protocol !== 'https:' ||
       redirectHosts.some(host => !/^[a-z0-9.-]+$/.test(host) || host === new URL(publicUrl).host)))
     throw new Error('Workspace redirect hosts require a separate canonical HTTPS origin');
@@ -250,8 +284,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
   }
   const store = new WorkspaceStore(database,{now});
   const rooms = new WorkspaceAdmission(store,{livekit,now});
-  const access = createWorkspaceAccess({store,issuer,testLoopback,socialPilot,roomExists:(w,r) => rooms.roomExists(w,r)});
+  const access = createWorkspaceAccess({store,issuer,testLoopback,socialPilot,pilotRoomGuests,
+    roomExists:(w,r) => rooms.roomExists(w,r)});
   const documentApi = createWorkspaceDocumentApi({store,rooms,now});
+  const roomMcp = createWorkspaceMcp({store,rooms,now});
   let auth, origin;
   const optedOut = req => req.headers['sec-gpc'] === '1' || req.headers.dnt === '1';
   const report = (req, event, properties) => {
@@ -276,6 +312,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       const url = new URL(req.url,origin);
       if (url.origin !== origin.origin) return json(res,403,{error:'Origin refused'});
       if (!auth) return json(res,503,{error:'Workspace starting'});
+      if (hostedMcpPath.test(url.pathname)) return await roomMcp.handle(req,res,origin);
       if (req.method === 'POST' && claimPath.test(url.pathname)) {
         if (req.headers.origin || req.headers.cookie) return json(res,403,{error:'Use your local gateway'});
         return json(res,200,documentApi.claim(url.pathname,await readBody(req)));
@@ -290,7 +327,17 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       }
       if (req.method === 'POST' && documentPath.test(url.pathname)) {
         const view = documentApi.document({req,url,origin,data:await readBody(req),auth,access});
+        const [,workspaceId,roomId,operation] = url.pathname.match(documentPath);
+        if (operation === 'read') view.mcpAgents = roomMcp.activity(workspaceId,roomId);
         return json(res,200,view);
+      }
+      if (req.method === 'POST' && hostedMcpGrantPath.test(url.pathname)) {
+        const data = await readBody(req);
+        try {
+          return json(res,200,roomMcp.manage({url,data,req,origin,auth,access}));
+        } catch {
+          return json(res,403,{error:'Agent access unavailable. Join the room and accept the task before connecting.'});
+        }
       }
       if (url.pathname.startsWith('/auth/')) {
         if (await auth.handle(req,res,url)) {
@@ -303,7 +350,12 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       if (req.method === 'GET' && url.pathname === '/media') {
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
         const id = key => /^[a-f0-9-]{36}$/.test(url.searchParams.get(key)) ? url.searchParams.get(key) : '';
-        return res.end(mediaPage(!!livekit,{workspaceId:id('workspaceId'),roomId:id('roomId')}));
+        const workspaceId = id('workspaceId'), roomId = id('roomId');
+        const principalId = auth.principal(req);
+        const roomName = workspaceId && roomId && principalId &&
+          access.memberAllowed(workspaceId,principalId,auth.evidence(req)) &&
+          rooms.list(workspaceId).find(room => room.id === roomId)?.name;
+        return res.end(mediaPage(!!livekit,{workspaceId,roomId,roomName,stunUrl}));
       }
       if (req.method === 'GET' && (['/workspace-media.js','/workspace-documents-panel.js','/workspace-admin.js'].includes(url.pathname) || (livekit && url.pathname === '/workspace-livekit.js'))) {
         const file = url.pathname === '/workspace-livekit.js'
@@ -317,8 +369,8 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
         res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});
         return res.end(css);
       }
-      if (req.method === 'GET' && landingAssets.has(url.pathname)) {
-        const [type,file] = landingAssets.get(url.pathname);
+      if (req.method === 'GET' && workspaceAssets.has(url.pathname)) {
+        const [type,file] = workspaceAssets.get(url.pathname);
         const bytes = await readFile(file);
         res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=300'});
         return res.end(bytes);
@@ -372,7 +424,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
           return json(res,403,{error:'Workspace owner access required'});
         const disabled = access.sso.disabledMembers(principalId,id);
         return json(res,200,{
-          issuer, principalId, livekit:!!livekit,
+          issuer, principalId, livekit:!!livekit, roomGuestsAllowed:access.roomGuestsAllowed(id),
           members:store.listMembers(principalId,id).map(member => ({...member,disabled:disabled.has(member.principalId)})),
           guests:access.guests.list(principalId,id),
           policy:access.sso.getPolicy(principalId,id), audit:access.sso.audit(principalId,id),
@@ -449,6 +501,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       tenantClaim:process.env.MOB_OIDC_TENANT_CLAIM,
       identityMode:process.env.MOB_WORKSPACE_IDENTITY_MODE,
       requireApproval:process.env.MOB_WORKSPACE_REQUIRE_APPROVAL === '1',
+      pilotRoomGuests:process.env.MOB_WORKSPACE_PILOT_ROOM_GUESTS === '1',
+      stunUrl:process.env.MOB_WORKSPACE_STUN_URL,
       redirectHosts:process.env.MOB_WORKSPACE_REDIRECT_HOSTS?.split(','),
       posthogToken:process.env.MOB_POSTHOG_PROJECT_TOKEN,
       posthogRegion:process.env.MOB_POSTHOG_REGION,

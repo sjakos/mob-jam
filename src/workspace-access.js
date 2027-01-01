@@ -1,10 +1,11 @@
 import { WorkspaceSso } from './workspace-sso.js';
 import { WorkspaceGuests } from './workspace-guests.js';
 
-export function createWorkspaceAccess({store, issuer, testLoopback, roomExists, socialPilot = false}) {
+export function createWorkspaceAccess({store, issuer, testLoopback, roomExists, socialPilot = false, pilotRoomGuests = false}) {
   const sso = new WorkspaceSso(store,{testLoopback});
+  const roomGuestsAllowed = id => socialPilot ? pilotRoomGuests : sso.guestAllowed(id);
   const guests = new WorkspaceGuests(store,{
-    guestAllowed: id => !socialPilot && sso.guestAllowed(id), roomExists,
+    guestAllowed:roomGuestsAllowed, roomExists,
   });
   const memberAllowed = (workspaceId, principalId, evidence) =>
     !!principalId && (socialPilot ? store.authorize(principalId,workspaceId,'read') :
@@ -42,5 +43,5 @@ export function createWorkspaceAccess({store, issuer, testLoopback, roomExists, 
     }
     return {ok:true};
   }
-  return {sso,guests,memberAllowed,manage};
+  return {sso,guests,memberAllowed,roomGuestsAllowed,manage};
 }

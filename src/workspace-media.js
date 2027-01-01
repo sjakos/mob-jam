@@ -4,15 +4,65 @@
   if (!form) return
   const status = document.querySelector('#managed-status')
   const media = document.querySelector('#managed-media')
+  const preview = document.querySelector('#managed-preview')
+  const empty = document.querySelector('#managed-empty')
+  const roster = document.querySelector('#managed-people')
+  const notebookHint = document.querySelector('#managed-notebook-hint')
+  const focus = document.querySelector('#managed-focus')
+  const source = document.querySelector('#managed-source')
+  const sourceLabel = document.querySelector('#managed-source-label')
   const mic = document.querySelector('#managed-mic')
   const share = document.querySelector('#managed-share')
   const leave = document.querySelector('#managed-leave')
   let current = null, epoch = 0
   const say = message => { status.textContent = message }
+  const renderPeople = peers => {
+    const labels = current?.lease ? ['You', ...peers.map(peer => peer.label)] : []
+    if (current) current.labels = new Map(peers.map(peer => [peer.peerId,peer.label]))
+    renderStage()
+    if (roster.dataset.labels === JSON.stringify(labels)) return
+    roster.dataset.labels = JSON.stringify(labels)
+    roster.replaceChildren(...labels.map(label => {
+      const item = document.createElement('li')
+      item.textContent = label
+      return item
+    }))
+  }
+  const renderStage = () => {
+    const screen = current?.screen
+    if (preview.srcObject?.getVideoTracks()[0] !== screen)
+      preview.srcObject = screen ? new MediaStream([screen]) : null
+    const videos = [...media.querySelectorAll('video')]
+    const watching = videos.filter(video => video.srcObject?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted))
+    const choices = watching.map(video => [video.dataset.presenter,current?.labels?.get(video.dataset.presenter) ?? 'Shared screen'])
+    if (screen) choices.push(['self','Your screen'])
+    const signature = JSON.stringify(choices)
+    if (source.dataset.choices !== signature) {
+      const previous = source.value
+      source.replaceChildren(...choices.map(([id,label]) => new Option(label,id)))
+      if (choices.some(([id]) => id === previous)) source.value = previous
+      source.dataset.choices = signature
+    }
+    const selected = choices.find(([id]) => id === source.value)?.[0]
+    for (const video of videos) video.hidden = video.dataset.presenter !== selected || !watching.includes(video)
+    sourceLabel.hidden = choices.length < 2
+    const presenting = selected && selected !== 'self'
+    media.classList.toggle('has-stage-video',!!presenting)
+    preview.hidden = !screen
+    preview.classList.toggle('stage-thumbnail',!!presenting)
+    empty.hidden = presenting || !!screen
+  }
+  function watchTrack(track) {
+    if (track?.kind !== 'video') return
+    for (const event of ['mute','unmute','ended']) track.addEventListener(event,renderStage)
+  }
   const controls = () => {
     mic.disabled = share.disabled = leave.disabled = !current?.lease
+    form.hidden = !!current?.lease
+    notebookHint.hidden = !!current?.lease
     mic.textContent = current?.mic ? 'Mute microphone' : 'Enable microphone'
     share.textContent = current?.screen ? 'Stop sharing' : 'Share screen'
+    renderStage()
   }
   async function post(path, body) {
     const response = await fetch(path, { method: 'POST', credentials: 'same-origin',
@@ -38,6 +88,7 @@
       media.replaceChildren()
       if (s.lease) post(s.base + '/leave', { leaseId: s.lease }).catch(() => {})
     }
+    renderPeople([])
     controls()
     say(message)
   }
@@ -52,7 +103,7 @@
   }
   function peerFor(s, id) {
     if (s.peers.has(id)) return s.peers.get(id)
-    const pc = new RTCPeerConnection()
+    const pc = new RTCPeerConnection(form.dataset.stunUrl ? {iceServers:[{urls:form.dataset.stunUrl}]} : undefined)
     const peer = { pc, audio: null, video: null, ice: [], element: null }
     s.peers.set(id, peer)
     pc.onicecandidate = event => { if (event.candidate) send(s, id, 'ice', event.candidate.toJSON()) }
@@ -66,11 +117,14 @@
         peer.element.autoplay = true
         peer.element.playsInline = true
         peer.element.controls = true
+        peer.element.dataset.presenter = id
         peer.element.srcObject = new MediaStream()
         media.append(peer.element)
       }
       peer.element.srcObject.addTrack(event.track)
+      watchTrack(event.track)
       peer.element.play().catch(() => {})
+      renderStage()
     }
     return peer
   }
@@ -117,6 +171,7 @@
     if (current !== s) return
     try {
       const {peers} = await post(s.base + '/heartbeat', { leaseId: s.lease })
+      if (current === s) renderPeople(peers || [])
       if (!s.room) {
         if ([...s.peers.keys()].some(id => !peers.some(peer => peer.peerId === id))) {
           failed(s)
@@ -160,12 +215,18 @@
         s.room = new Room()
         s.room.on(RoomEvent.Disconnected, () => failed(s))
         s.room.on(RoomEvent.Reconnecting, () => failed(s))
-        s.room.on(RoomEvent.TrackSubscribed, track => {
+        s.room.on(RoomEvent.TrackSubscribed, (track,_publication,participant) => {
           if (current !== s) { track.detach(); return }
           const element = track.attach()
+          if (track.kind === 'video') element.dataset.presenter = participant.identity
           media.append(element)
+          watchTrack(track.mediaStreamTrack)
+          renderStage()
         })
-        s.room.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(el => el.remove()))
+        s.room.on(RoomEvent.TrackUnsubscribed, track => {
+          track.detach().forEach(el => el.remove())
+          renderStage()
+        })
         await s.room.connect(result.livekitUrl, result.livekitToken, { autoSubscribe: true })
         if (current !== s) { s.room.disconnect(); return }
       } else {
@@ -179,6 +240,7 @@
       }
       if (current !== s) return
       window.dispatchEvent(new CustomEvent('mob:workspace-room', {detail:{base:s.base,leaseId:s.lease}}))
+      renderPeople(result.peers || [])
       say('Connected')
       controls()
       s.timer = setTimeout(() => poll(s), 1000)
@@ -223,6 +285,14 @@
   mic.addEventListener('click', event => { event.preventDefault(); toggle('mic').catch(() => current && failed(current)) })
   share.addEventListener('click', event => { event.preventDefault(); toggle('screen').catch(() => current && failed(current)) })
   leave.addEventListener('click', event => { event.preventDefault(); stop() })
+  source.addEventListener('change',renderStage)
+  function focusStage(enabled) {
+    document.querySelector('.workspace-room').classList.toggle('stage-focused',enabled)
+    focus.setAttribute('aria-pressed',String(enabled))
+    focus.textContent = enabled ? 'Restore notebook' : 'Focus stage'
+  }
+  focus.addEventListener('click', () => focusStage(focus.getAttribute('aria-pressed') !== 'true'))
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') focusStage(false) })
   window.addEventListener('pagehide', () => stop())
   controls()
 })()
