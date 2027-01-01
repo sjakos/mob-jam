@@ -5,8 +5,8 @@ primary_region = "iad"
   dockerfile = "deploy/fly-staging/Dockerfile"
 
 [env]
-  MOB_WORKSPACE_URL = "https://staging.mobmode.dev"
-  MOB_WORKSPACE_REDIRECT_HOSTS = "mobmode.dev,www.mobmode.dev"
+  MOB_WORKSPACE_URL = "https://mobmode.dev"
+  MOB_WORKSPACE_REDIRECT_HOSTS = "www.mobmode.dev,staging.mobmode.dev"
   MOB_WORKSPACE_IDENTITY_MODE = "social-pilot"
   MOB_WORKSPACE_REQUIRE_APPROVAL = "1"
   MOB_WORKSPACE_LISTEN_HOST = "0.0.0.0"
@@ -35,7 +35,7 @@ primary_region = "iad"
     grace_period = "20s"
 
     [http_service.checks.headers]
-      Host = "staging.mobmode.dev"
+      Host = "mobmode.dev"
       X-Forwarded-Proto = "https"
 
 [[vm]]

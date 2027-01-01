@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 
 const app = 'mobmode-staging'
-const hostname = 'staging.mobmode.dev'
+const hostname = 'mobmode.dev'
+const stagingAlias = 'staging.mobmode.dev'
 const config = 'fly.staging.toml'
 const root = resolve(import.meta.dirname, '../..')
 const fly = process.env.FLYCTL || 'fly'
@@ -58,6 +59,13 @@ async function verifyPublic() {
   const issuer = new URL(process.env.MOB_OIDC_ISSUER)
   for (let attempt = 0; attempt < 12; attempt++) {
     try {
+      const landing = await fetch(origin, {redirect:'manual', signal:AbortSignal.timeout(5000)})
+      if (landing.status !== 200 || !(await landing.text()).includes('Request access')) throw new Error('Landing unavailable')
+      const aliases = await Promise.all(['www.' + hostname,stagingAlias].map(async host => {
+        const result = await fetch('https://' + host, {method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(5000)})
+        return result.status === 302 && result.headers.get('location') === origin + '/'
+      }))
+      if (!aliases.every(Boolean)) throw new Error('Alias redirect unavailable')
       const login = await fetch(origin + '/auth/login', {
         redirect:'manual', method:'POST', headers:{Origin:origin}, signal:AbortSignal.timeout(5000),
       })
@@ -73,7 +81,7 @@ async function verifyPublic() {
 }
 
 async function configureWebAliases() {
-  const apex = 'mobmode.dev'
+  const apex = hostname
   const www = 'www.' + apex
   const certificates = readFly('certs','list','--app',app)
   requireValue(Array.isArray(certificates), 'Unexpected Fly certificate list.')
@@ -106,10 +114,7 @@ try {
     'Use a dedicated Fly organization for this budget.')
   if (apps.length) checkInventory()
   if (applyAliases) {
-    requireValue(apps.length, 'Deploy the Workspace landing before applying web aliases.')
-    const canonical = await fetch('https://' + hostname,{signal:AbortSignal.timeout(10000)})
-    requireValue(canonical.ok && (await canonical.text()).includes('<title>Mob Mode · Workspace</title>'),
-      'Deploy the Workspace landing before applying web aliases.')
+    requireValue(apps.length, 'Deploy the Workspace app before reconciling web DNS.')
     run(process.execPath,['deploy/fly-staging/dns.mjs','--check-zone'])
     await configureWebAliases()
     process.exit(0)
@@ -132,18 +137,19 @@ try {
   checkInventory()
   const certificates = readFly('certs','list','--app',app)
   requireValue(Array.isArray(certificates), 'Unexpected Fly certificate list.')
-  if (!certificates.some(cert => (cert.hostname ?? cert.Hostname) === hostname)) {
-    run(fly, ['certs','add',hostname,'--app',app])
+  if (!certificates.some(cert => (cert.hostname ?? cert.Hostname) === stagingAlias)) {
+    run(fly, ['certs','add',stagingAlias,'--app',app])
   }
-  const {dns_options:dns} = readFly('certs','setup',hostname,'--app',app)
+  const {dns_options:dns} = readFly('certs','setup',stagingAlias,'--app',app)
   const routing = dns?.routing_options?.find(option => option.kind === 'cname')?.records
-    ?.find(record => record.type === 'CNAME' && record.name === hostname)
+    ?.find(record => record.type === 'CNAME' && record.name === stagingAlias)
   const ownership = dns?.additional_records
-    ?.find(record => record.type === 'TXT' && record.name === '_fly-ownership.' + hostname)
+    ?.find(record => record.type === 'TXT' && record.name === '_fly-ownership.' + stagingAlias)
   requireValue(routing?.value && ownership?.value, 'Fly did not return the expected DNS records.')
   run(process.execPath, ['deploy/fly-staging/dns.mjs','--apply'], {env:{
     ...process.env, FLY_CNAME_TARGET:routing.value, FLY_OWNERSHIP_VALUE:ownership.value,
   }})
+  await configureWebAliases()
   await verifyPublic()
   console.log('Public HTTPS and the registered WorkOS authorization redirect are verified.')
 } catch (error) {

@@ -43,6 +43,20 @@ function roomLinks(workspaceId, rooms) {
   }).join('')}</ul>`;
 }
 
+function workspaceAliasDestination(requestTarget, origin) {
+  const destination = new URL('/',origin);
+  if (!requestTarget?.startsWith('/') || requestTarget.startsWith('//')) return destination.href;
+  const requested = new URL(requestTarget,origin);
+  if (requested.origin !== origin.origin) return destination.href;
+  const keys = requested.pathname === '/media' ? ['workspaceId','roomId'] : requested.pathname === '/' ? ['workspace'] : [];
+  if (requested.pathname === '/media') destination.pathname = '/media';
+  for (const key of keys) {
+    const value = requested.searchParams.get(key);
+    if (/^[a-f0-9-]{36}$/.test(value ?? '')) destination.searchParams.set(key,value);
+  }
+  return destination.href;
+}
+
 function page(account, memberships, selected, rooms, socialPilot, requireApproval, waitlistStatus) {
   if (!account) return `<!doctype html>
   <html lang="en"><meta charset="utf-8">
@@ -242,7 +256,7 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
     res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' ${livekitOrigin} ${livekitHttp}; form-action 'self' ${authorizationOrigin}; frame-ancestors 'none'; base-uri 'none'`);
     try {
       if (origin && redirectHosts.includes(req.headers.host) && ['GET','HEAD'].includes(req.method)) {
-        res.writeHead(302,{Location:origin.origin + '/'});
+        res.writeHead(302,{Location:workspaceAliasDestination(req.url,origin),'Referrer-Policy':'no-referrer'});
         return res.end();
       }
       if (!origin || req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//'))

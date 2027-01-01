@@ -1,6 +1,6 @@
 # Mob Workspace staging on Fly.io
 
-The deployment serves `https://staging.mobmode.dev` from one Fly Machine in Ashburn. A 1 GB Fly volume at `/data` holds the SQLite database. The image starts only with that mount present and runs Node as an unprivileged user. Workspace uses invitation-only social-pilot mode. Mob Local runs independently on the participant's machine.
+The deployment serves `https://mobmode.dev` from one Fly Machine in Ashburn. A 1 GB Fly volume at `/data` holds the SQLite database. The image starts only with that mount present and runs Node as an unprivileged user. Workspace uses invitation-only social-pilot mode. Mob Local runs independently on the participant's machine.
 
 ## Budget
 
@@ -12,7 +12,9 @@ The deploy script requires the prepaid plan, checks credit and app inventory, an
 
 Use an authenticated Fly CLI. Set `FLY_ORG` to the actual staging organization slug from `fly billing show --json`. Set `FLYCTL` if the CLI is outside PATH.
 
-Load `MOB_OIDC_ISSUER`, `MOB_OIDC_CLIENT_ID`, and `MOB_OIDC_CLIENT_SECRET` from the staging secret store. The exact callback is already registered in WorkOS. The deploy script pipes credentials into Fly runtime secrets. The container build context excludes credentials and local project data.
+Load `MOB_OIDC_ISSUER`, `MOB_OIDC_CLIENT_ID`, and `MOB_OIDC_CLIENT_SECRET` from the staging secret store. The deploy script pipes credentials into Fly runtime secrets. The container build context excludes credentials and local project data.
+
+The WorkOS Connect client uses `https://mobmode.dev/auth/callback`. To reconcile registration, load `WORKOS_API_KEY` and `MOB_WORKOS_CONNECT_APP_ID` for that same client alongside `MOB_OIDC_CLIENT_ID`, then run `node deploy/fly-staging/workos-callback.mjs --register`. For the cutover from the old staging origin, keep the old callback until root HTTPS and sign-in pass, then run the same command with `--retire-staging`. Existing host-scoped sessions from staging require signing in again at the root. [WorkOS Connect applications API](https://workos.com/docs/reference/workos-connect/applications)
 
 Use an active Cloudflare DNS zone for `mobmode.dev`. Set `CF_CLI` to the path of an authenticated Cloudflare CLI, or export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` for a token scoped to Zone Read and DNS Write on that zone. Before an initial move from Namecheap DNS, inventory and preserve the existing records. An authenticated registrar API is required to automate the delegation change.
 
@@ -23,15 +25,15 @@ node deploy/fly-staging/apply.mjs
 node deploy/fly-staging/apply.mjs --apply
 ```
 
-Apply creates or reuses the staging app, deploys one Machine, registers the custom hostname, and applies the DNS-only CNAME and ownership TXT records returned by Fly. It rejects conflicting DNS records. It checks public HTTPS and the outgoing authorization redirect. If DNS or certificate issuance is still pending, run `fly certs check staging.mobmode.dev -a mobmode-staging` before continuing. [Cloudflare zone setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) · [Fly custom-domain setup](https://docs.fly.io/networking/custom-domain)
+Apply creates or reuses the Fly app, deploys one Machine, and reconciles all three custom hostnames and their DNS-only records. It rejects conflicting DNS records. It checks the public waitlist, the alias redirects, and the outgoing authorization redirect. If a certificate is still pending, run `fly certs check <hostname> -a mobmode-staging`. [Cloudflare zone setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) · [Fly custom-domain setup](https://docs.fly.io/networking/custom-domain)
 
-Once the Mob Mode sign-in page is live on staging, provision the apex and `www` on the same Machine.
+Use the following command to reconcile the apex and `www` without deploying the Machine again.
 
 ```sh
 node deploy/fly-staging/apply.mjs --apply-web-aliases
 ```
 
-The command registers Fly certificates and replaces the expected Namecheap web parking records with Fly routing records. Mail records are preserved. Both HTTPS aliases redirect to the canonical Workspace home at `staging.mobmode.dev`. The WorkOS callback and session cookie stay on the canonical host. Verify all three addresses in a fresh browser once DNS and certificates have refreshed.
+The command registers missing Fly certificates and replaces the expected Namecheap web parking records with Fly routing records. Mail records are preserved. `www.mobmode.dev` and `staging.mobmode.dev` redirect to `mobmode.dev`. Legacy media links retain room and workspace IDs. The WorkOS callback and session cookie stay on the primary host.
 
 ## Closed pilot approvals
 
