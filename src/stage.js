@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import './stage.css';
 import { mountGestures } from './gestures.js';
 import './gestures.css';
@@ -125,6 +126,7 @@ export function mountStage(container, { getPeer, notebook, group }) {
       await peer.setVideo(track, ownId);
       if (local !== stream || !connected || getPeer() !== peer) return;
       send({ type: 'stage-share', stageId: ownId });
+      posthog.capture('mob_screen_share_started', { transport: group ? 'livekit' : 'direct' });
       refresh(); tell('Your screen is shared. Frame attachments require your approval.');
     } catch (error) {
       if (local) await stopShare();

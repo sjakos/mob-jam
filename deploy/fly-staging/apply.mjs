@@ -9,6 +9,7 @@ const root = resolve(import.meta.dirname, '../..')
 const fly = process.env.FLYCTL || 'fly'
 const organization = process.env.FLY_ORG
 const apply = process.argv[2] === '--apply'
+const applyAliases = process.argv[2] === '--apply-web-aliases'
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message)
@@ -71,14 +72,48 @@ async function verifyPublic() {
   throw new Error('Public HTTPS and the exact WorkOS callback are still unverified. Check DNS and fly certs check.')
 }
 
+async function configureWebAliases() {
+  const apex = 'mobmode.dev'
+  const www = 'www.' + apex
+  const certificates = readFly('certs','list','--app',app)
+  requireValue(Array.isArray(certificates), 'Unexpected Fly certificate list.')
+  for (const host of [apex,www]) {
+    if (!certificates.some(cert => cert.hostname === host)) run(fly,['certs','add',host,'--app',app])
+  }
+  const addresses = readFly('ips','list','--app',app)
+  const ipv4 = addresses.find(ip => ip.Type === 'shared_v4')?.Address
+  const ipv6 = addresses.find(ip => ip.Type === 'v6')?.Address
+  const apexDns = readFly('certs','setup',apex,'--app',app).dns_options
+  const wwwDns = readFly('certs','setup',www,'--app',app).dns_options
+  const ownership = (dns,host) => dns?.additional_records
+    ?.find(record => record.type === 'TXT' && record.name === '_fly-ownership.' + host)?.value
+  const wwwTarget = wwwDns?.routing_options?.find(option => option.kind === 'cname')?.records
+    ?.find(record => record.type === 'CNAME' && record.name === www)?.value?.replace(/\.$/,'')
+  run(process.execPath,['deploy/fly-staging/dns.mjs','--apply-web-aliases'],{env:{
+    ...process.env,
+    FLY_WEB_ALIAS_DNS:JSON.stringify({ipv4,ipv6,wwwTarget,apexOwnership:ownership(apexDns,apex),wwwOwnership:ownership(wwwDns,www)}),
+  }})
+  for (const host of [apex,www]) run(fly,['certs','check',host,'--app',app])
+}
+
 try {
-  requireValue(process.argv.length === (apply ? 3 : 2), 'Usage: node deploy/fly-staging/apply.mjs [--apply]')
+  requireValue(process.argv.length === (apply || applyAliases ? 3 : 2),
+    'Usage: node deploy/fly-staging/apply.mjs [--apply|--apply-web-aliases]')
   requireValue(organization, 'Set FLY_ORG to the dedicated staging organization.')
   checkPrepaid()
   const apps = readFly('apps','list','--org',organization)
   requireValue(Array.isArray(apps) && apps.every(entry => (entry.Name ?? entry.name) === app),
     'Use a dedicated Fly organization for this budget.')
   if (apps.length) checkInventory()
+  if (applyAliases) {
+    requireValue(apps.length, 'Deploy the Workspace landing before applying web aliases.')
+    const canonical = await fetch('https://' + hostname,{signal:AbortSignal.timeout(10000)})
+    requireValue(canonical.ok && (await canonical.text()).includes('<title>Mob Mode · Workspace</title>'),
+      'Deploy the Workspace landing before applying web aliases.')
+    run(process.execPath,['deploy/fly-staging/dns.mjs','--check-zone'])
+    await configureWebAliases()
+    process.exit(0)
+  }
   if (!apply) {
     console.log('Plan: one 512 MiB Fly Machine, one 1 GB volume, shared public ingress, and TLS for ' + hostname)
     process.exit(0)

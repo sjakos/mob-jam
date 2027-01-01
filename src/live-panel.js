@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import { gatewayHeaders } from './gateway-headers.js';
 import { connectLive } from './live-media.js';
 
@@ -96,6 +97,7 @@ export function mountFacilitator(parent, { configured, ambient }) {
         if (!response.ok) throw new Error();
         document.dispatchEvent(new CustomEvent('mob:dispatched', { detail: (await response.json()).tasks }));
         send(body.agents.length ? 'Card published. Reviews requested, results pending.' : 'Card published.');
+        if (body.agents.length) posthog.capture('mob_agent_review_requested', { source: 'facilitator_card', mode: body.kind, agent_count: body.agents.length });
         form.remove();
       } catch {
         status.textContent = 'Publication unconfirmed. Check the board and bridge before retrying.';

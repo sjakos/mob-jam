@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import './group-panel.css';
 
 export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, presence, onMicrophone = () => {}, onLocalMicrophone = () => {}, onMicrophoneClear = () => {}, onHandoff = () => {}, onHandoffClear = () => {} }) {
@@ -99,6 +100,7 @@ export function mountGroupPanel(container, { group, doc, stage, setPeer, voice, 
       });
       setPeer(connection);
       await connection.join(invitation);
+      if (current === attempt) posthog.capture('mob_group_room_joined');
     } catch {
       if (current !== attempt) return;
       leave();

@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import { gatewayHeaders } from './gateway-headers.js';
 import { contextText, objectives } from './note-context.js';
 
@@ -97,6 +98,7 @@ export function askFromNote(note, notes, suggestion, {requestId, isCurrent = () 
         return;
       }
       document.dispatchEvent(new CustomEvent('mob:dispatched', { detail: (await result.json()).tasks }));
+      posthog.capture('mob_agent_review_requested', { source: 'note', mode: body.mode, agent_count: agents.length, note_count: selected.length, has_image: !!body.image });
       onSent();
       dialog.close();
     } catch { message.textContent = 'Unable to confirm dispatch. Check activity before retrying.'; }

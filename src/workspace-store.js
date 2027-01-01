@@ -9,6 +9,11 @@ const grants = {
 }
 const token = () => randomBytes(32).toString('base64url')
 const hash = value => createHash('sha256').update(value).digest('hex')
+const waitlistEmail = value => {
+  if (typeof value !== 'string') return null
+  const email = value.trim().toLowerCase()
+  return email.length <= 254 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email) ? email : null
+}
 const required = value => {
   if (typeof value !== 'string' || !value.length || value.length > 4096) throw new Error('Invalid value')
   return value
@@ -70,6 +75,15 @@ export class WorkspaceStore {
         workspace_id TEXT NOT NULL REFERENCES workspaces(id),
         principal_id TEXT NOT NULL REFERENCES principals(id),
         PRIMARY KEY(workspace_id, principal_id)
+      );
+      CREATE TABLE IF NOT EXISTS workspace_waitlist (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL CHECK(status IN ('pending','approved','revoked')),
+        requested_at INTEGER NOT NULL,
+        reviewed_at INTEGER,
+        issuer TEXT,
+        subject TEXT
       );`)
     })
   }
@@ -121,11 +135,49 @@ export class WorkspaceStore {
       WHERE workspace_id = ? ORDER BY at DESC, rowid DESC LIMIT 100`).all(workspaceId)
   }
 
-  authenticate({ issuer, subject, name = null, email = null }) {
+  requestWorkspaceAccess(value) {
+    const email = waitlistEmail(value)
+    if (!email) return false
+    return this.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM workspace_waitlist WHERE email = ?').get(email)) return true
+      if (this.db.prepare("SELECT COUNT(*) AS total FROM workspace_waitlist WHERE status = 'pending'").get().total >= 2000)
+        return false
+      this.db.prepare("INSERT INTO workspace_waitlist (id,email,status,requested_at) VALUES (?,?,'pending',?)")
+        .run(randomUUID(),email,this.now())
+      return true
+    })
+  }
+
+  listWaitlist() {
+    return this.db.prepare('SELECT id,email,status,requested_at,reviewed_at FROM workspace_waitlist ORDER BY requested_at DESC').all()
+  }
+
+  reviewWorkspaceAccess(id, status) {
+    if (!['approved','revoked'].includes(status)) throw new Error('Invalid waitlist decision')
+    const result = this.db.prepare('UPDATE workspace_waitlist SET status = ?, reviewed_at = ? WHERE id = ?')
+      .run(status,this.now(),required(id))
+    return result.changes === 1
+  }
+
+  hasWorkspaceApproval({issuer,subject,email}) {
+    return !!this.db.prepare(`SELECT 1 FROM workspace_waitlist
+      WHERE email = ? AND status = 'approved' AND issuer = ? AND subject = ?`)
+      .get(waitlistEmail(email),issuer,subject)
+  }
+
+  authenticate({ issuer, subject, name = null, email = null, requireApproval = false }) {
     required(issuer); required(subject)
     if (name !== null) required(name)
     if (email !== null) required(email)
     return this.transaction(() => {
+      if (requireApproval) {
+        const approval = this.db.prepare("SELECT issuer,subject FROM workspace_waitlist WHERE email = ? AND status = 'approved'")
+          .get(waitlistEmail(email))
+        if (!approval || (approval.issuer !== null && (approval.issuer !== issuer || approval.subject !== subject))) return null
+        if (approval.issuer === null)
+          this.db.prepare('UPDATE workspace_waitlist SET issuer = ?, subject = ? WHERE email = ?')
+            .run(issuer,subject,waitlistEmail(email))
+      }
       let identity = this.db.prepare('SELECT principal_id FROM identities WHERE issuer = ? AND subject = ?').get(issuer, subject)
       if (!identity) {
         const id = randomUUID()

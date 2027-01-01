@@ -27,9 +27,12 @@
   "dependencies": {
     "@fontsource-variable/space-grotesk": "^6.0.1",
     "@modelcontextprotocol/sdk": "1.32.3",
+    "@posthog/mcp": "1.17.1",
     "livekit-client": "2.26.3",
     "livekit-server-sdk": "2.21.0",
     "openid-client": "^6.9.1",
+    "posthog-js": "^1.469.0",
+    "posthog-node": "^6.15.0",
     "y-indexeddb": "9.0.12",
     "yjs": "13.6.33",
     "zod": "^4.0.0"

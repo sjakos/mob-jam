@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import { createVoiceGraph } from './voice-graph.js';
 import { createRoomConsent } from './room-consent.js';
 import './voice-panel.css';
@@ -94,6 +95,7 @@ export function mountVoice(container, {getPeer, group, configured, live}) {
       await peer.setAudio(track);
       if (current !== graph) return;
       mic = track;
+      posthog.capture('mob_voice_joined', { transport: group ? 'livekit' : 'direct' });
       render();
     } catch {
       if (current !== graph) return;

@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { PostHog } from 'posthog-node';
 import { WorkspaceStore } from './workspace-store.js';
 import { createWorkspaceAuth } from './workspace-auth.js';
 import { createWorkspaceAccess } from './workspace-access.js';
@@ -41,9 +43,28 @@ function roomLinks(workspaceId, rooms) {
   }).join('')}</ul>`;
 }
 
-function page(account, memberships, selected, rooms, socialPilot) {
-  const contents = account
-    ? `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
+function page(account, memberships, selected, rooms, socialPilot, requireApproval, waitlistStatus) {
+  if (!account) return `<!doctype html>
+  <html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mob Mode · Workspace</title><link rel="stylesheet" href="/workspace.css">
+    <body class="workspace-landing"><header>Mob Mode</header>
+    <main>
+      <h1>Work through it together.</h1>
+      <p class="landing-summary">Share a screen, talk through decisions, and bring your own agents into the same room.</p>
+      ${requireApproval ? `<section aria-label="Workspace waitlist">
+        <p>Workspace accounts are approved individually. Request access with the email you plan to use to sign in.</p>
+        ${waitlistStatus === 'requested' ? '<p role="status">Your request has been received.</p>' : ''}
+        ${waitlistStatus === 'approval-required' ? '<p role="status">This sign-in requires owner approval and a verified email.</p>' : ''}
+        <form method="post" action="/waitlist">
+          <label>Email <input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+          <button>Request access</button>
+        </form>
+      </section>` : ''}
+      <form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>
+      <a href="/media">Join with a room invitation</a>
+    </main></body></html>`;
+  const contents = `<p>Signed in as <strong>${escape(account.name || 'Workspace member')}</strong></p>
       <form method="post" action="/auth/logout"><button>Sign out</button></form>
       <h2>Your workspaces</h2>
       <nav aria-label="Your workspaces"><ul>${memberships.map(member => `<li>
@@ -56,8 +77,7 @@ function page(account, memberships, selected, rooms, socialPilot) {
       ${socialPilot ? '<p>Membership in the social sign-in pilot is by invitation.</p>' :
         '<form method="post" action="/workspaces"><label>Workspace name <input required name="name" maxlength="100"></label><button>Create workspace</button></form>'}
       <form method="post" action="/invitations/accept"><label>Membership invitation <input required name="token" type="password" autocomplete="off"></label>
-      <button>Accept invitation</button></form>`
-    : `<form method="post" action="/auth/login"><button>Sign in with your identity provider</button></form>`;
+      <button>Accept invitation</button></form>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mob Workspace</title><link rel="stylesheet" href="/workspace.css">
@@ -78,7 +98,56 @@ const css = `
   summary {cursor:pointer;font-weight:600}
   button {background:#191a1d;color:white;cursor:pointer}
   :focus-visible {outline:3px solid #2538e9;outline-offset:3px}
+  .workspace-landing {
+    min-height:100svh;box-sizing:border-box;display:grid;grid-template-rows:auto 1fr;
+    background:#151821;color:#f4f2e9;padding:clamp(24px,6vw,96px);
+  }
+  .workspace-landing header {font-weight:650;letter-spacing:-.03em;font-size:1.2rem}
+  .workspace-landing main {width:100%;max-width:1100px;margin:auto}
+  .workspace-landing h1 {
+    max-width:11ch;margin:0;font-size:clamp(3rem,10vw,8rem);
+    line-height:.98;letter-spacing:-.075em;font-weight:680;text-wrap:balance;
+  }
+  .landing-summary {max-width:39ch;color:#c5c8d2;font-size:clamp(1rem,2.3vw,1.35rem);margin-block:1.5rem 2rem}
+  .workspace-landing button {background:#ebf796;color:#151821;border:0;padding:.75rem 1.1rem;font-weight:650}
+  .workspace-landing a {color:#e0e2e7;text-underline-offset:.2em}
+  .workspace-landing :focus-visible {outline-color:#ebf796}
 `;
+
+function createLandingAnalytics(token, region) {
+  if (!token) return () => {};
+  if (!['us','eu'].includes(region) || !/^phc_[A-Za-z0-9_-]+$/.test(token))
+    throw new Error('Invalid Workspace analytics configuration');
+  let minute = 0;
+  let count = 0;
+  return (req, event) => {
+    if (req.headers['sec-fetch-mode'] !== 'navigate' || req.headers['sec-gpc'] === '1' || req.headers.dnt === '1') return;
+    const current = Math.floor(Date.now() / 60_000);
+    if (current !== minute) {
+      minute = current;
+      count = 0;
+    }
+    if (count >= 30) return;
+    count++;
+    void fetch('https://' + region + '.i.posthog.com/i/v0/e/', {
+      method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error', signal:AbortSignal.timeout(2000),
+      body:JSON.stringify({
+        api_key:token, event, distinct_id:randomUUID(),
+        properties:{$process_person_profile:false, $geoip_disable:true},
+      }),
+    }).then(response => response.body?.cancel()).catch(() => {});
+  };
+}
+
+// SDK client for signed-in requests. The region is validated by createLandingAnalytics.
+function createWorkspacePostHog(token, region) {
+  if (!token) {
+    if (process.env.NODE_ENV !== 'production')
+      console.warn('MOB_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once MOB_POSTHOG_PROJECT_TOKEN is configured');
+    return null;
+  }
+  return new PostHog(token, {host:'https://' + region + '.i.posthog.com', logs:{serviceName:'mob-workspace'}});
+}
 
 function mediaPage(livekit, {workspaceId, roomId}) {
   return `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -129,12 +198,18 @@ function mutation(store, path, principalId, data, checkMember) {
 
 export async function startWorkspace({database, issuer, clientId, clientSecret, clientAuthMethod,
   publicUrl, port = 5190, testLoopback = false, now = Date.now, sessionTtlMs, tenantClaim, livekit,
-  identityMode = 'oidc', listenHost = '127.0.0.1'} = {}) {
+  identityMode = 'oidc', listenHost = '127.0.0.1', redirectHosts = [], posthogToken, posthogRegion,
+  requireApproval = false} = {}) {
   if (typeof database !== 'string' || !database.trim()) throw new Error('Provide a Workspace database path');
   if (!['127.0.0.1','0.0.0.0'].includes(listenHost) ||
     (listenHost === '0.0.0.0' && (!publicUrl || new URL(publicUrl).protocol !== 'https:' || testLoopback)))
     throw new Error('External Workspace listeners require an explicit HTTPS origin');
   if (!['oidc','social-pilot'].includes(identityMode)) throw new Error('Invalid Workspace identity mode');
+  if (redirectHosts.length && (!publicUrl || new URL(publicUrl).protocol !== 'https:' ||
+      redirectHosts.some(host => !/^[a-z0-9.-]+$/.test(host) || host === new URL(publicUrl).host)))
+    throw new Error('Workspace redirect hosts require a separate canonical HTTPS origin');
+  const captureLanding = createLandingAnalytics(posthogToken, posthogRegion);
+  const posthog = createWorkspacePostHog(posthogToken, posthogRegion);
   const socialPilot = identityMode === 'social-pilot';
   if (socialPilot && !clientSecret) throw new Error('Social pilot requires a confidential OIDC client');
   let livekitOrigin = '', livekitHttp = '';
@@ -152,6 +227,13 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
   const access = createWorkspaceAccess({store,issuer,testLoopback,socialPilot,roomExists:(w,r) => rooms.roomExists(w,r)});
   const documentApi = createWorkspaceDocumentApi({store,rooms,now});
   let auth, origin;
+  const optedOut = req => req.headers['sec-gpc'] === '1' || req.headers.dnt === '1';
+  const report = (req, event, properties) => {
+    if (!optedOut(req)) posthog?.capture({
+      event, distinctId:randomUUID(), properties,
+      options:{process_person_profile:false,geoip_disable:true},
+    });
+  };
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Referrer-Policy','same-origin');
@@ -159,6 +241,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
     const authorizationOrigin = auth?.authorizationOrigin ?? '';
     res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' ${livekitOrigin} ${livekitHttp}; form-action 'self' ${authorizationOrigin}; frame-ancestors 'none'; base-uri 'none'`);
     try {
+      if (origin && redirectHosts.includes(req.headers.host) && ['GET','HEAD'].includes(req.method)) {
+        res.writeHead(302,{Location:origin.origin + '/'});
+        return res.end();
+      }
       if (!origin || req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//'))
         return json(res,403,{error:'Host refused'});
       const url = new URL(req.url,origin);
@@ -170,12 +256,22 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       }
       if (req.method === 'POST' && req.headers.origin !== origin.origin)
         return json(res,403,{error:'Origin refused'});
+      if (requireApproval && req.method === 'POST' && url.pathname === '/waitlist') {
+        if (!store.requestWorkspaceAccess((await readBody(req)).email))
+          return json(res,400,{error:'Unable to receive this request. Check your email address or try again later.'});
+        res.writeHead(303,{Location:'/?waitlist=requested'});
+        return res.end();
+      }
       if (req.method === 'POST' && documentPath.test(url.pathname)) {
         const view = documentApi.document({req,url,origin,data:await readBody(req),auth,access});
         return json(res,200,view);
       }
       if (url.pathname.startsWith('/auth/')) {
-        if (await auth.handle(req,res,url)) return;
+        if (await auth.handle(req,res,url)) {
+          if (req.method === 'POST' && url.pathname === '/auth/login' && res.statusCode === 303)
+            captureLanding(req,'mob_workspace_sign_in_started');
+          return;
+        }
         return json(res,404,{error:'Unknown sign-in operation'});
       }
       if (req.method === 'GET' && url.pathname === '/media') {
@@ -209,14 +305,21 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
           return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace access required</title><main><h1>Workspace access required</h1><p>Your current session cannot open this workspace.</p><a href="/">Return to Workspace</a></main></html>');
         }
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        return res.end(page(account,items,selected,selected ? rooms.list(selected.workspaceId) : [],socialPilot));
+        if (!account) captureLanding(req,'mob_landing_opened');
+        return res.end(page(account,items,selected,selected ? rooms.list(selected.workspaceId) : [],socialPilot,
+          requireApproval,url.searchParams.get('waitlist')));
       }
       if (req.method === 'POST' && url.pathname === '/api/guests/redeem') {
-        return json(res,200,redeemGuest(access.guests,origin,res,(await readBody(req)).token,now));
+        const guest = redeemGuest(access.guests,origin,res,(await readBody(req)).token,now);
+        report(req,'mob_workspace_guest_joined');
+        return json(res,200,guest);
       }
       const isRoomRequest = req.method === 'POST' && /^\/api\/workspaces\/[a-f0-9-]+\/rooms(?:\/|$)/.test(url.pathname);
       if (isRoomRequest) {
         const outcome = await roomOperation({req,url,origin,data:await readBody(req),auth,access,rooms,store});
+        if (url.pathname.endsWith('/rooms')) report(req,'mob_workspace_room_created');
+        else if (url.pathname.endsWith('/join'))
+          report(req,'mob_workspace_room_joined',{actor_kind:auth.principal(req) ? 'member' : 'guest'});
         return outcome === undefined ? json(res,404,{error:'Unknown room operation'}) : json(res,200,outcome);
       }
       if (!account) return json(res,401,{error:'Sign in to continue'});
@@ -254,6 +357,10 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       const outcome = access.manage(url.pathname,principalId,evidence,data) ??
         mutation(store,url.pathname,principalId,data,checkMember);
       if (outcome === undefined) return json(res,404,{error:'Unknown Workspace operation'});
+      if (url.pathname === '/workspaces' || url.pathname === '/api/workspaces') report(req,'mob_workspace_created');
+      else if (url.pathname === '/invitations/accept') report(req,'mob_workspace_invitation_accepted');
+      else if (/^\/api\/workspaces\/[a-zA-Z0-9_-]+\/invite$/.test(url.pathname))
+        report(req,'mob_workspace_member_invited',{role:data.role});
       if (url.pathname.startsWith('/api/')) return json(res,200,outcome);
       res.writeHead(303,{Location:'/'});
       res.end();
@@ -265,6 +372,8 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       }
       else if (!res.headersSent) json(res,400,{error:'Workspace operation could not be completed'});
       else res.end();
+      // No error message or URL: either can carry user input or invitation tokens.
+      if (!optedOut(req)) posthog?.logger.warn('workspace request failed',{method:req.method,status:res.statusCode});
     }
   });
   const closeServer = () => new Promise((ok,fail) => {
@@ -282,10 +391,12 @@ export async function startWorkspace({database, issuer, clientId, clientSecret, 
       throw new Error('Provide a bare Workspace origin');
     const workspaceAuth = await createWorkspaceAuth({
       publicUrl:origin.origin,issuer,clientId,clientSecret,clientAuthMethod,store,testLoopback,now,sessionTtlMs,tenantClaim,socialPilot,
+      requireApproval,
     });
     store.configureIdentityMode({socialPilot,issuer,clientId});
     auth = workspaceAuth;
-    return {url:origin.origin,store,revoke:auth.revoke,async close() { await closeServer(); try { await rooms.close(); } finally { store.close(); } }};
+    posthog?.logger.info('workspace server started',{identity_mode:identityMode,livekit_enabled:!!livekit});
+    return {url:origin.origin,store,revoke:auth.revoke,async close() { await closeServer(); try { await rooms.close(); } finally { store.close(); await posthog?.shutdown(2000).catch(() => {}); } }};
   } catch (error) {
     await closeServer();
     await rooms.close();
@@ -305,6 +416,10 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       testLoopback:process.env.MOB_WORKSPACE_TEST_LOOPBACK === '1',
       tenantClaim:process.env.MOB_OIDC_TENANT_CLAIM,
       identityMode:process.env.MOB_WORKSPACE_IDENTITY_MODE,
+      requireApproval:process.env.MOB_WORKSPACE_REQUIRE_APPROVAL === '1',
+      redirectHosts:process.env.MOB_WORKSPACE_REDIRECT_HOSTS?.split(','),
+      posthogToken:process.env.MOB_POSTHOG_PROJECT_TOKEN,
+      posthogRegion:process.env.MOB_POSTHOG_REGION,
       livekit:process.env.MOB_WORKSPACE_LIVEKIT_URL ? {
         url:process.env.MOB_WORKSPACE_LIVEKIT_URL,
         apiKey:process.env.LIVEKIT_API_KEY, apiSecret:process.env.LIVEKIT_API_SECRET,

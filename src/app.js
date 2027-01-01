@@ -1,3 +1,5 @@
+import './posthog.js';
+import posthog from 'posthog-js';
 import { mountWorkspaceAgent } from './workspace-agent-panel.js';
 import { createHandoffs } from './handoff.js';
 import { mountHandoffPanel } from './handoff-panel.js';
@@ -167,7 +169,7 @@ function render(){
 app.addEventListener('change',safe(e=>{const t=e.target;if(t.dataset.object){room.patchObject(t.dataset.object,{[t.dataset.field]:t.value});}}));
 app.addEventListener('click',safe(e=>{const id=e.target.closest('[data-remove]')?.dataset.remove;if(id)room.removeView(id);}));
 $('add-view').onclick=safe(()=>{const o=room.snapshot().objects[0];room.createView({id:crypto.randomUUID(),kind:'object-card',objectId:o.id,title:o.title});});
-$('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});$('objective').value='';});
+$('assign').onclick=safe(()=>{const agentId=$('assign-agent').value;const agent=room.snapshot().participants.find(p=>p.id===agentId);room.assign({id:crypto.randomUUID(),sponsorId:agent.sponsorId||FIXTURE_IDS.owner,agentId,objectIds:[$('assign-object').value],objective:$('objective').value});posthog.capture('mob_work_assigned');$('objective').value='';});
 let live;
 if (config.enabled) {
   mountPrivateThread($('private'), notebook);
@@ -196,11 +198,13 @@ if (group) {
   function newPeer() {
     $('outgoing').value = '';
     peer?.close();
+    let reported = false;
     const connection = createPeer(room.doc, text => {
       if (peer !== connection) return;
       $('peer-status').textContent = $('peer-pill').textContent = text;
       presence.status(text);
       if (text === 'Connected') presence.roster([{identity:'peer'}]);
+      if (text === 'Connected' && !reported) { reported = true; posthog.capture('mob_peer_connected'); }
       if (text !== 'Connected') handoffs.clear();
       voice.status(text);
       stage.onStatus(text);
@@ -230,7 +234,7 @@ if (group) {
   $('accept').onclick=safe(async()=>{if(!peer)throw Error('Create an offer first');await peer.accept($('incoming').value);});
   $('disconnect').onclick=safe(()=>peer?.close());
 }
-$('bridge-connect').onclick=safe(()=>{stopBridge?.();stopBridge=connectBridge(room.doc,{url:group ? location.origin : $('bridge-url').value,token:$('bridge-token').value,onStatus:t=>$('bridge-status').textContent=t});});
+$('bridge-connect').onclick=safe(()=>{stopBridge?.();let reported=false;stopBridge=connectBridge(room.doc,{url:group ? location.origin : $('bridge-url').value,token:$('bridge-token').value,onStatus:t=>{$('bridge-status').textContent=t;if(t==='Bridge connected'&&!reported){reported=true;posthog.capture('mob_agent_gateway_connected');}}});});
 $('bridge-stop').onclick=safe(() => {
   window.dispatchEvent(new Event('mob:bridge-stopping'));
   stopBridge?.();

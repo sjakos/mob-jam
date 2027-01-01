@@ -16,7 +16,7 @@ function cookieValue(req, name) {
 export async function createWorkspaceAuth({
   publicUrl, issuer, clientId, clientSecret, clientAuthMethod = 'client_secret_basic',
   store, testLoopback = false, tenantClaim = 'tid',
-  now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000, socialPilot = false,
+  now = Date.now, sessionTtlMs = 8 * 60 * 60 * 1000, socialPilot = false, requireApproval = false,
 }) {
   const base = new URL(publicUrl)
   const provider = new URL(issuer)
@@ -83,7 +83,13 @@ export async function createWorkspaceAuth({
     prune()
     const value = cookieValue(req, sessionCookie)
     if (!value) return undefined
-    return sessions.get(digest(value))
+    const key = digest(value)
+    const session = sessions.get(key)
+    if (session && requireApproval && !store.hasWorkspaceApproval(session.evidence)) {
+      sessions.delete(key)
+      return undefined
+    }
+    return session
   }
   function principal(req) { return sessionFor(req)?.principalId }
   function evidence(req) {
@@ -168,12 +174,16 @@ export async function createWorkspaceAuth({
           issuer: claims.iss, subject: claims.sub, tenant: socialPilot ? null : label(claims[tenantClaim]),
           email: label(claims.email), emailVerified: typeof claims.email_verified === 'boolean' ? claims.email_verified : null,
         }
-        const account = store.authenticate({
-          issuer: claims.iss, subject: claims.sub, name: label(claims.name), email: label(claims.email),
+        const account = (!requireApproval || identityEvidence.emailVerified === true) && store.authenticate({
+          issuer: claims.iss, subject: claims.sub, name: label(claims.name), email: label(claims.email), requireApproval,
         })
         flows.delete(key)
         setCookie(res, flowCookie, '', 0)
         clearSession(req, res)
+        if (!account) {
+          redirect(res, new URL('/?waitlist=approval-required',base).href)
+          return true
+        }
         const session = random()
         sessions.set(digest(session), { principalId: account.id, evidence: identityEvidence, expiresAt: now() + sessionTtlMs })
         setCookie(res, sessionCookie, session, Math.floor(sessionTtlMs / 1000))

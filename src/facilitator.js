@@ -5,6 +5,11 @@ import { runWorkers } from '../scripts/facilitator-workers.js';
 import { createRoom, seedRoom } from './room.js';
 import { contextText, objectives } from './note-context.js';
 import { researchPublic } from '../scripts/public-research.js';
+import { captureAi, flushAnalytics, logAgentReview } from './ai-observability.js';
+
+// The model both Codex paths pass to the CLI. Hermes uses the participant's own
+// configured model, which is not known here.
+const CODEX = { $ai_model: 'gpt-6-luna', $ai_provider: 'openai' };
 
 const privateTurn = z.object({
   question: z.string().trim().min(1).max(12000),
@@ -37,7 +42,47 @@ const approval = z.object({
 export function facilitator(room, execute = runWorkers, research = researchPublic, requestedBy) {
   const controller = new AbortController();
   const jobs = new Set();
+  const sessionId = randomUUID();
+  // One metadata-only generation per agent CLI run.
+  function recordRuns(target, tasks, { traceId, started }) {
+    const snapshot = target.snapshot();
+    for (const task of tasks) {
+      const done = snapshot.invocations.find(i => i.id === task.id)?.status === 'completed';
+      captureAi('$ai_generation', {
+        $ai_session_id: sessionId,
+        $ai_trace_id: traceId,
+        $ai_span_name: task.agentId === 'agent-beta' ? 'codex_run' : 'hermes_run',
+        ...(task.agentId === 'agent-beta' ? CODEX : {}),
+        $ai_latency: (Date.now() - started) / 1000,
+        $ai_is_error: !done,
+      });
+    }
+    // Private investigations are not logged.
+    if (!isPrivate) logAgentReview({
+      agentCount: tasks.length,
+      failedCount: tasks.filter(task => snapshot.invocations.find(i => i.id === task.id)?.status !== 'completed').length,
+      durationMs: Date.now() - started,
+    });
+  }
   async function dispatch(target, tasks, object, image, query, signal = controller.signal) {
+    const traceId = randomUUID();
+    let run;
+    // Room tool calls made by a worker become spans in the same trace, without payloads.
+    function traced(name, call) {
+      const started = Date.now();
+      let failed = true;
+      try {
+        const result = call();
+        failed = false;
+        return result;
+      } finally {
+        captureAi('$ai_span', {
+          $ai_session_id: sessionId, $ai_trace_id: traceId, $ai_parent_id: traceId,
+          $ai_span_id: randomUUID(), $ai_span_name: name,
+          $ai_latency: (Date.now() - started) / 1000, $ai_is_error: failed,
+        });
+      }
+    }
     const tokens = Object.fromEntries(tasks.map(task => [task.agentId, randomUUID()]));
     const ids = new Set(tasks.map(task => task.id));
     const scoped = {
@@ -50,9 +95,9 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
       listAssignments(agent) { return tasks.filter(t => t.agentId === agent).map(task => ({
         ...task, status: scoped.snapshot().invocations.find(i => i.id === task.id)?.status,
       })); },
-      agentContext(agent) { signal.throwIfAborted(); return { agentId: agent, objects: [object], invocations: scoped.listAssignments(agent) }; },
+      agentContext(agent) { return traced('agent_context', () => { signal.throwIfAborted(); return { agentId: agent, objects: [object], invocations: scoped.listAssignments(agent) }; }); },
       createAgentView() { throw new Error('Review only'); },
-      report(agent, update) {
+      report(agent, update) { return traced('report_assignment', () => {
         signal.throwIfAborted();
         if (!tasks.some(t => t.agentId === agent && t.id === update.invocationId)) throw new Error('Outside review');
         if (update.status === 'completed') {
@@ -61,7 +106,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
           if (object.type === 'prototype') prototype.parse(update.artifact.prototype);
         }
         return target.report(agent, update);
-      },
+      }); },
     };
     let gateway;
     try {
@@ -69,13 +114,17 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
       if (query) {
         const task = tasks[0];
         target.report(task.agentId, { invocationId: task.id, status: 'running' });
+        run = { traceId, started: Date.now() };
         const findings = await research(query, signal);
         target.report(task.agentId, { invocationId: task.id, status: 'completed', artifact: { kind: 'research', ...findings } });
         return;
       }
       gateway = await startMcpServer(scoped, { tokens });
+      run = { traceId, started: Date.now() };
       await execute({ room: scoped, tokens, mcpUrl: gateway.url }, Object.keys(tokens), signal);
     } finally {
+      // Queued before the gateway closes, so its flush includes these events.
+      if (run) recordRuns(target, tasks, run);
       await gateway?.close();
       for (const task of tasks) {
         const current = target.snapshot().invocations.find(i => i.id === task.id);
@@ -140,6 +189,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
     async close() {
       controller.abort();
       await Promise.allSettled(jobs);
+      await flushAnalytics();
     },
   };
 }

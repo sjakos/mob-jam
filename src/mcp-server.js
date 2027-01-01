@@ -3,6 +3,32 @@ import { createServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
+import { PostHog } from 'posthog-node';
+import { instrument } from '@posthog/mcp';
+
+// One client per process; the McpServer below is rebuilt for every request.
+function createMcpPostHog(token, region) {
+  if (!token) {
+    if (process.env.NODE_ENV !== 'production')
+      console.warn('MOB_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once MOB_POSTHOG_PROJECT_TOKEN is configured');
+    return null;
+  }
+  const host = 'https://' + (region === 'eu' ? 'eu' : 'us') + '.i.posthog.com';
+  // Gateway close waits on a flush, so a PostHog outage must not hold it for long.
+  return new PostHog(token, { host, requestTimeout: 2000, fetchRetryCount: 0, logs: { serviceName: 'mob-room' } });
+}
+export const posthog = createMcpPostHog(process.env.MOB_POSTHOG_PROJECT_TOKEN, process.env.MOB_POSTHOG_REGION);
+
+// Wait briefly for queued events; a delivery failure must not affect shutdown.
+export async function flushAnalytics() {
+  if (!posthog) return;
+  let timer;
+  await Promise.race([
+    posthog.flush().catch(() => {}),
+    new Promise(resolve => { timer = setTimeout(resolve, 2000); }),
+  ]);
+  clearTimeout(timer);
+}
 
 const MAX_BODY = 1024 * 1024;
 const json = (res, status, body) => {
@@ -55,6 +81,10 @@ export async function startMcpServer(room, { port = 0, tokens = {} } = {}) {
     if (!liveAgent || liveAgent.revoked) return json(res, 403, { error: 'agent is revoked or unavailable' });
 
     const mcp = new McpServer({ name: 'mob-room', version: '0.1.0' });
+    // Tool arguments and results carry room notes and camera images, so they are not sent.
+    if (posthog) instrument(mcp, posthog, {
+      captureParameters:false, captureResponses:false, captureErrorMessages:false,
+    });
     const send = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
     mcp.tool('agent_context', 'Read context visible to this agent', {}, async () => {
       const result = send(await room.agentContext(agentId));
@@ -85,5 +115,8 @@ export async function startMcpServer(room, { port = 0, tokens = {} } = {}) {
   });
   await new Promise((resolve, reject) => { http.once('error', reject); http.listen(port, '127.0.0.1', resolve); });
   const address = http.address();
-  return { url: `http://127.0.0.1:${address.port}/mcp`, close: () => new Promise(resolve => http.close(resolve)) };
+  return { url: `http://127.0.0.1:${address.port}/mcp`, close: async () => {
+    await new Promise(resolve => http.close(resolve));
+    await flushAnalytics();
+  } };
 }

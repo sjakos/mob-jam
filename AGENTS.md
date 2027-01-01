@@ -27,3 +27,19 @@ Matt Pocock's published skills are installed in `.agents/skills/`. Their pinned 
 - **Issue tracker:** Beads only. See `docs/agents/issue-tracker.md`.
 - **Triage labels:** Default optional role vocabulary. See `docs/agents/triage-labels.md`. Existing issue statuses and dependencies remain authoritative.
 - **Domain docs:** Single-context initially. See `docs/agents/domain.md`. Create glossary entries and ADRs when decisions are established.
+
+<!-- posthog:setup:start -->
+## PostHog
+
+This folder sends data to PostHog project 371538 on https://us.posthog.com, set in `posthog.json`. Start PostHog tasks with these commands:
+
+- Adding tracking for a new feature: `hog skills read instrument-product-analytics`
+- Feature flags and experiments: `hog skills read instrument-feature-flags`, `hog skills read instrument-experiments`
+- Debugging errors (error tracking): `hog skills read instrument-error-tracking`
+- Logs, metrics, and tracing (APM): `hog skills read instrument-logs`, `hog skills read instrument-metrics`, `hog skills read instrument-tracing`
+- Querying data from other tools (data warehouse): `hog skills read instrument-data-warehouse`
+- Tracking how agents use an MCP server (MCP analytics): `hog skills read instrument-mcp-analytics`
+- Checking metrics or answering product questions: pass the HogQL on stdin, as in `hog query run - < query.sql` (see `hog skills search query data` for how to write HogQL)
+- Sending PostHog's browser requests through the app's own domain (reverse proxy): `hog skills read instrument-reverse-proxy`
+- Anything else: `hog skills search <keywords>`
+<!-- posthog:setup:end -->

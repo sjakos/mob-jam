@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import { startWorkspace } from '../src/workspace-host.js';
 import { startWorkspaceIdp } from './fixtures/workspace-idp.js';
 
@@ -13,6 +14,91 @@ test('Workspace rejects external binds without an explicit HTTPS deployment orig
   }]) {
     await assert.rejects(startWorkspace({...config,...options}),/require an explicit HTTPS origin/);
   }
+});
+
+test('Workspace sends anonymous navigation counts and honors browser privacy signals', async t => {
+  const originalFetch = globalThis.fetch;
+  const captures = [];
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    if (url !== 'https://eu.i.posthog.com/i/v0/e/') return originalFetch(url,options);
+    captures.push(JSON.parse(options.body));
+    return new Response(null,{status:200});
+  });
+  const idp = await startWorkspaceIdp();
+  t.after(() => idp.close());
+  const host = await startWorkspace({...idp,database:':memory:',port:0,testLoopback:true,
+    posthogToken:'phc_fixture',posthogRegion:'eu'});
+  t.after(() => host.close());
+  const request = (path,options) => new Promise((resolve,reject) => {
+    const req = httpRequest(host.url + path,options,res => {
+      res.resume();
+      res.on('end',() => resolve(res.statusCode));
+    });
+    req.on('error',reject);
+    req.end();
+  });
+  const navigation = {'sec-fetch-mode':'navigate'};
+  assert.equal(await request('/?ignored=private',{headers:navigation}),200);
+  assert.equal(await request('/',{headers:{...navigation,'sec-gpc':'1'}}),200);
+  assert.equal(await request('/',{headers:{...navigation,dnt:'1'}}),200);
+  assert.equal(await request('/'),200);
+  assert.equal(await request('/auth/login',{
+    method:'POST',headers:{...navigation,origin:host.url},
+  }),303);
+  assert.deepEqual(captures.map(item => item.event),['mob_landing_opened','mob_workspace_sign_in_started']);
+  for (const item of captures) {
+    assert.deepEqual(Object.keys(item).sort(),['api_key','distinct_id','event','properties']);
+    assert.deepEqual(item.properties,{$process_person_profile:false,$geoip_disable:true});
+  }
+  assert.notEqual(captures[0].distinct_id,captures[1].distinct_id);
+});
+
+test('Hosted waitlist requires owner approval and binds it to the first verified subject', async t => {
+  const idp = await startWorkspaceIdp();
+  t.after(() => idp.close());
+  const host = await startWorkspace({...idp,database:':memory:',port:0,testLoopback:true,requireApproval:true});
+  t.after(() => host.close());
+  const request = (path,options) => fetch(host.url + path,{...options,redirect:'manual'});
+  const post = (path,body,origin = host.url) => request(path,{
+    method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body),
+  });
+  async function signIn() {
+    const begin = await post('/auth/login',{});
+    assert.equal(begin.status,303);
+    const authorize = await fetch(begin.headers.get('location'),{redirect:'manual'});
+    const callback = new URL(authorize.headers.get('location'));
+    return request(callback.pathname + callback.search,{headers:{cookie:cookie(begin,'mob-test-login')}});
+  }
+  async function denied() {
+    const response = await signIn();
+    assert.equal(response.headers.get('location'),host.url + '/?waitlist=approval-required');
+    assert.equal(cookie(response,'mob-test-session'),undefined);
+  }
+  assert.match(await (await request('/')).text(),/Request access/);
+  assert.equal((await post('/waitlist',{email:'alex@example.test'},'https://foreign.test')).status,403);
+  assert.equal((await post('/waitlist',{email:'invalid'})).status,400);
+  assert.equal((await post('/waitlist',{email:'Alex@Example.test'})).status,303);
+  assert.equal((await post('/waitlist',{email:'alex@example.test'})).status,303);
+  const [entry] = host.store.listWaitlist();
+  assert.equal(host.store.listWaitlist().length,1);
+  assert.equal(entry.status,'pending');
+  await denied();
+  assert.equal(host.store.db.prepare('SELECT COUNT(*) AS total FROM principals').get().total,0);
+  host.store.reviewWorkspaceAccess(entry.id,'approved');
+  idp.setIdentity({emailVerified:false});
+  await denied();
+  idp.setIdentity({});
+  const accepted = await signIn();
+  const session = cookie(accepted,'mob-test-session');
+  assert.ok(session);
+  assert.equal((await request('/api/session',{headers:{cookie:session}})).status,200);
+  idp.setIdentity({subject:'same-email-different-subject'});
+  await denied();
+  assert.equal(host.store.db.prepare('SELECT COUNT(*) AS total FROM principals').get().total,1);
+  host.store.reviewWorkspaceAccess(entry.id,'revoked');
+  assert.equal((await request('/api/session',{headers:{cookie:session}})).status,401);
+  idp.setIdentity({});
+  await denied();
 });
 
 test('Workspace validates OIDC, rotates sessions, and rejects invalid provider responses', async t => {

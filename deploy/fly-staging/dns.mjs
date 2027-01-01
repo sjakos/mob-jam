@@ -4,10 +4,11 @@
 // Values for the Fly variables come from `fly certs setup staging.mobmode.dev`.
 
 import { execFileSync } from 'node:child_process';
+import { isIP } from 'node:net';
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length === 1 && !['--apply','--check-zone'].includes(args[0]))) {
-  console.error('Usage: node deploy/fly-staging/dns.mjs [--apply|--check-zone]');
+if (args.length > 1 || (args.length === 1 && !['--apply','--check-zone','--apply-web-aliases'].includes(args[0]))) {
+  console.error('Usage: node deploy/fly-staging/dns.mjs [--apply|--check-zone|--apply-web-aliases]');
   process.exit(1);
 }
 const apply = args[0] === '--apply';
@@ -74,6 +75,43 @@ async function recordsAt(name) {
   }
 }
 
+async function applyWebAliases() {
+  const {ipv4,ipv6,wwwTarget,apexOwnership,wwwOwnership} = JSON.parse(process.env.FLY_WEB_ALIAS_DNS ?? '{}');
+  requireValue(isIP(ipv4) === 4 && isIP(ipv6) === 6 &&
+    typeof wwwTarget === 'string' && /^[a-z0-9.-]+\.fly\.dev$/.test(wwwTarget) &&
+    [apexOwnership,wwwOwnership].every(value => typeof value === 'string' && /^[a-zA-Z0-9_=-]+$/.test(value)),
+  'Set the web-alias DNS values returned by Fly.');
+  const www = 'www.' + zoneName;
+  const desired = [
+    {name:zoneName,type:'A',content:ipv4,proxied:false,ttl:300,parking:'162.255.119.197'},
+    {name:zoneName,type:'AAAA',content:ipv6,proxied:false,ttl:300},
+    {name:www,type:'CNAME',content:wwwTarget,proxied:false,ttl:300,parking:'parkingpage.namecheap.com'},
+    {name:'_fly-ownership.' + zoneName,type:'TXT',content:apexOwnership,ttl:300},
+    {name:'_fly-ownership.' + www,type:'TXT',content:wwwOwnership,ttl:300},
+  ];
+  const batch = {patches:[],posts:[]};
+  for (const {parking,...record} of desired) {
+    const existing = (await recordsAt(record.name)).filter(item => item.type === record.type ||
+      (['A','AAAA','CNAME'].includes(item.type) && (item.type === 'CNAME' || record.type === 'CNAME')));
+    requireValue(existing.length <= 1, 'Conflicting DNS records at ' + record.name);
+    const [entry] = existing;
+    if (!entry) {
+      batch.posts.push(record);
+      continue;
+    }
+    requireValue(entry.type === record.type && !entry.proxied, 'Conflicting DNS record at ' + record.name);
+    const content = entry.content.replace(/^"|"$/g,'').replace(/\.$/,'');
+    if (content === record.content) continue;
+    requireValue(parking && content === parking, 'Unexpected DNS target at ' + record.name);
+    batch.patches.push({id:entry.id,...record});
+  }
+  if (batch.patches.length || batch.posts.length) {
+    if (token) await request(`/zones/${zoneId}/dns_records/batch`,'POST',batch);
+    else cloudflareCli(['dns','records','bulk-apply','--zone',zoneId,'--body',JSON.stringify(batch)]);
+  }
+  console.log('Root and www DNS point to Fly.');
+}
+
 async function main() {
   requireValue(token || cf, 'Set CF_CLI or a scoped CLOUDFLARE_API_TOKEN.');
   requireValue((zoneId && /^[a-f0-9]{32}$/i.test(zoneId)) || (!token && !zoneId),
@@ -87,6 +125,7 @@ async function main() {
     console.log('Cloudflare zone is active.');
     return;
   }
+  if (args[0] === '--apply-web-aliases') return applyWebAliases();
   requireValue(target.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+fly\.dev$/.test(target), 'FLY_CNAME_TARGET must be a hostname below fly.dev.');
   requireValue(ownership && ownership.trim() === ownership && !/[\r\n\x00]/.test(ownership), 'Set FLY_OWNERSHIP_VALUE to the exact Fly TXT value.');
 

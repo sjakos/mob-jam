@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import './work-panel.css';
 
 function element(tag, value) {
@@ -79,7 +80,11 @@ export function mountWorkPanel(root, { work, notebook, getActor, inspect, promot
       if (task.reason) row.append(element('p', task.reason));
       if (task.conflicts?.length) row.append(element('p', 'Needs review · ' + task.conflicts.join(', ')));
       button(row, 'Inspect source and agent runs', control => inspect('action:' + task.id, control));
-      const change = patch => work.update(task.id, task.revision, patch);
+      const change = patch => {
+        work.update(task.id, task.revision, patch);
+        if (patch.status && patch.status !== task.status)
+          posthog.capture('mob_task_status_changed', { from_status: task.status, to_status: patch.status });
+      };
       const owns = !task.ownerId || task.ownerId === actor.participantId || !owner;
       if (!task.conflicts?.length && owns && !['resolved', 'dismissed'].includes(task.status)) {
         button(row, 'Choose owner', () => picker(row, 'Proposed owner', [['', 'Unassigned'], ...roster.map(p => [p.participantId, p.label + (p.local ? ' (you)' : '')])], task.ownerId || '', id => {

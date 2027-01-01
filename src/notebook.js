@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import './notebook.css';
 
 const defaults = [
@@ -211,6 +212,7 @@ export function mountNotebook(container, { room, identity, storageKey, onAsk = (
     if (pin) note.pin = { x: pin.x, y: pin.y, stageId: pin.stageId };
     if (parentId && notesMap.has(parentId)) note.parentId = parentId;
     notesMap.set(id, note);
+    posthog.capture('mob_note_created', { label: note.label, has_pin: !!note.pin, is_reply: !!note.parentId });
     if (note.label === 'Action') onAction(id);
     return id;
   }
