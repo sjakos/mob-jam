@@ -1,5 +1,6 @@
 const canonical = 'https://mobmode.dev/auth/callback'
 const previous = 'https://staging.mobmode.dev/auth/callback'
+const invitationReturn = 'https://mobmode.dev/'
 const [action,...extra] = process.argv.slice(2)
 const { WORKOS_API_KEY: apiKey, MOB_WORKOS_CONNECT_APP_ID: appId, MOB_OIDC_CLIENT_ID: clientId } = process.env
 
@@ -9,11 +10,29 @@ async function request(url, method, data) {
     headers:{ Authorization:'Bearer ' + apiKey, 'Content-Type':'application/json' },
     body:data && JSON.stringify(data),
   })
-  if (!response.ok) throw new Error('WorkOS Connect ' + method + ' returned HTTP ' + response.status)
+  if (!response.ok) throw new Error('WorkOS ' + method + ' returned HTTP ' + response.status)
   return response.json()
 }
 
+async function registerInvitationReturn() {
+  const endpoint = 'https://api.workos.com/user_management/redirect_uris'
+  const {data} = await request(endpoint,'GET')
+  const redirect = data.find(item => item.uri === invitationReturn) ??
+    await request(endpoint,'POST',{uri:invitationReturn})
+  if (!redirect.default)
+    await request(endpoint + '/' + encodeURIComponent(redirect.id),'PATCH',{default:true})
+  const verified = await request(endpoint,'GET')
+  if (!verified.data.some(item => item.default && item.uri === invitationReturn))
+    throw new Error('WorkOS AuthKit did not return the expected default invitation return URL.')
+  console.log('AuthKit default invitation return is https://mobmode.dev/.')
+}
+
 try {
+  if (action === '--register-invitation-return') {
+    if (extra.length || !apiKey) throw new Error('Set WORKOS_API_KEY and pass --register-invitation-return without additional arguments.')
+    await registerInvitationReturn()
+    process.exit(0)
+  }
   if (extra.length || !['--register','--retire-staging'].includes(action) || !apiKey || !appId || !clientId)
     throw new Error('Set WORKOS_API_KEY, MOB_WORKOS_CONNECT_APP_ID and MOB_OIDC_CLIENT_ID, then pass --register or --retire-staging.')
   const url = 'https://api.workos.com/connect/applications/' + encodeURIComponent(appId)

@@ -16,6 +16,8 @@ Load `MOB_OIDC_ISSUER`, `MOB_OIDC_CLIENT_ID`, and `MOB_OIDC_CLIENT_SECRET` from 
 
 The WorkOS Connect client uses `https://mobmode.dev/auth/callback`. To reconcile registration, load `WORKOS_API_KEY` and `MOB_WORKOS_CONNECT_APP_ID` for that same client alongside `MOB_OIDC_CLIENT_ID`, then run `node deploy/fly-staging/workos-callback.mjs --register`. For the cutover from the old staging origin, keep the old callback until root HTTPS and sign-in pass, then run the same command with `--retire-staging`. Existing host-scoped sessions from staging require signing in again at the root. [WorkOS Connect applications API](https://workos.com/docs/reference/workos-connect/applications)
 
+AuthKit invitation emails use the environment's default return URL. With the `mob-dev` API key loaded, run `node deploy/fly-staging/workos-callback.mjs --register-invitation-return` to keep that return URL on `https://mobmode.dev/`. After accepting a WorkOS invitation, start a Workspace sign-in from the Mob landing page to establish the Mob session. [WorkOS AuthKit redirect URI API](https://workos.com/docs/reference/authkit/redirect-uri)
+
 Use an active Cloudflare DNS zone for `mobmode.dev`. Set `CF_CLI` to the path of an authenticated Cloudflare CLI, or export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` for a token scoped to Zone Read and DNS Write on that zone. Before an initial move from Namecheap DNS, inventory and preserve the existing records. An authenticated registrar API is required to automate the delegation change.
 
 From the repository root, review the plan, then apply.
