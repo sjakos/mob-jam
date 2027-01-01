@@ -57,14 +57,13 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
         $ai_is_error: !done,
       });
     }
-    // Private investigations are not logged.
-    if (!isPrivate) logAgentReview({
+    logAgentReview({
       agentCount: tasks.length,
       failedCount: tasks.filter(task => snapshot.invocations.find(i => i.id === task.id)?.status !== 'completed').length,
       durationMs: Date.now() - started,
     });
   }
-  async function dispatch(target, tasks, object, image, query, signal = controller.signal) {
+  async function dispatch(target, tasks, object, image, query, signal = controller.signal, isPrivate = false) {
     const traceId = randomUUID();
     let run;
     // Room tool calls made by a worker become spans in the same trace, without payloads.
@@ -76,7 +75,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
         failed = false;
         return result;
       } finally {
-        captureAi('$ai_span', {
+        if (!isPrivate) captureAi('$ai_span', {
           $ai_session_id: sessionId, $ai_trace_id: traceId, $ai_parent_id: traceId,
           $ai_span_id: randomUUID(), $ai_span_name: name,
           $ai_latency: (Date.now() - started) / 1000, $ai_is_error: failed,
@@ -124,7 +123,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
       await execute({ room: scoped, tokens, mcpUrl: gateway.url }, Object.keys(tokens), signal);
     } finally {
       // Queued before the gateway closes, so its flush includes these events.
-      if (run) recordRuns(target, tasks, run);
+      if (run && !isPrivate) recordRuns(target, tasks, run);
       await gateway?.close();
       for (const task of tasks) {
         const current = target.snapshot().invocations.find(i => i.id === task.id);
@@ -153,7 +152,7 @@ export function facilitator(room, execute = runWorkers, research = researchPubli
       const tasks = isolated.publishProposal({ id, kind: 'question', focusId: 'object-brief', text: question,
         agents: [agent], objective });
       const object = isolated.snapshot().objects.find(o => o.id === 'proposal-' + id);
-      const job = dispatch(isolated,tasks,object,undefined,undefined,signal ? AbortSignal.any([controller.signal,signal]) : controller.signal);
+      const job = dispatch(isolated,tasks,object,undefined,undefined,signal ? AbortSignal.any([controller.signal,signal]) : controller.signal,true);
       jobs.add(job);
       try {
         await job;
